@@ -1,0 +1,8 @@
+.git
+.venv
+node_modules
+frontend
+data
+mlruns
+__pycache__
+*.db

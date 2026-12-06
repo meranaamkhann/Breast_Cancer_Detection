@@ -1,0 +1,24 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: onco, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-change-me}", POSTGRES_DB: onco }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U onco"], interval: 5s, retries: 10 }
+  backend:
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      ARTIFACT_DIR: /app/artifacts
+      DATABASE_URL: postgresql+psycopg://onco:${POSTGRES_PASSWORD:-change-me}@db:5432/onco
+      CORS_ORIGINS: http://localhost:8080
+      STORE_PREDICTIONS: "${STORE_PREDICTIONS:-false}"
+      API_KEY: "${API_KEY:-}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-60}"
+    volumes: ["./artifacts:/app/artifacts:ro"]
+    ports: ["8000:8000"]
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+volumes:
+  pgdata:

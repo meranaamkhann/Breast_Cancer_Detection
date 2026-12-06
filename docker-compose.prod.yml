@@ -1,0 +1,34 @@
+# Production-style stack with automatic HTTPS (Caddy / Let's Encrypt). Usage:
+#   DOMAIN=onco.example.org POSTGRES_PASSWORD=... API_KEY=... docker compose -f docker-compose.prod.yml up -d --build
+# Only Caddy publishes ports; /metrics stays internal. Put an identity-aware proxy / SSO in front if exposing beyond a demo.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: onco, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: onco }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U onco"], interval: 5s, retries: 10 }
+  backend:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql+psycopg://onco:${POSTGRES_PASSWORD}@db:5432/onco
+      CORS_ORIGINS: https://${DOMAIN:?set DOMAIN}
+      TRUST_PROXY: "true"
+      API_KEY: "${API_KEY:-}"
+      STORE_PREDICTIONS: "${STORE_PREDICTIONS:-false}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-30}"
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    depends_on: [backend, frontend]
+volumes:
+  pgdata:
+  caddy_data:

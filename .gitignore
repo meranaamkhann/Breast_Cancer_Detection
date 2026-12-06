@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.env
+*.db
+node_modules/
+dist/
+.pytest_cache/
+.ruff_cache/
+artifacts/*
+!artifacts/.gitkeep
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+mlruns/
+
