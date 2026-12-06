@@ -9,7 +9,7 @@ from backend.app.core import metrics
 from backend.app.core.security import require_api_key
 from backend.app.database.db import AuditEvent, Prediction
 from backend.app.schemas.predict import PredictRequest, PredictResponse
-from ml.features import BASE_FEATURES, DESCRIPTIONS, DISCLAIMER, STAT_DESCRIPTIONS, STATS
+from ml.features import BASE_FEATURES, DESCRIPTIONS, DISCLAIMER, FEATURES, STAT_DESCRIPTIONS, STATS
 
 log = logging.getLogger("onco.api")
 router = APIRouter(prefix="/api/v1")
@@ -66,7 +66,10 @@ def health(request: Request):
 @router.get("/model/info")
 def model_info(request: Request):
     m = _state(request).predictor.metadata
+    o = m["ood_stats"]  # computed from TRAINING data only
+    ranges = {f: {"min": o["min"][i], "max": o["max"][i], "mean": o["mean"][i]} for i, f in enumerate(FEATURES)}
     return {
+        "feature_ranges": ranges,
         "model_name": m["selected_model"], "calibration_method": m["calibration_method"],
         "model_version": m["model_version"], "decision_threshold": m["decision_threshold"],
         "threshold_policy": m["threshold_policy"], "trained_at": m["trained_at"],

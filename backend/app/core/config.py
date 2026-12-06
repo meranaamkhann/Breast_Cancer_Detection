@@ -17,7 +17,7 @@ class Settings:
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
     # Optional shared secret for service-to-service access (sent as X-API-Key). Do NOT embed it in a public SPA.
     api_key: str = field(default_factory=lambda: os.getenv("API_KEY", ""))
-    rate_limit_per_min: int = field(default_factory=lambda: int(os.getenv("RATE_LIMIT_PER_MIN", "60")))
+    rate_limit_per_min: int = field(default_factory=lambda: int(os.getenv("RATE_LIMIT_PER_MIN", "120")))
     trust_proxy: bool = field(default_factory=lambda: _bool(os.getenv("TRUST_PROXY", "false")))
     # create_all is for local/test use; production uses `alembic upgrade head`.
     auto_create_tables: bool = field(default_factory=lambda: _bool(os.getenv("AUTO_CREATE_TABLES", "true")))

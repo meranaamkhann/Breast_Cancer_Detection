@@ -24,7 +24,9 @@ export interface Evaluation {
     calibration: { prob_pred: number[]; prob_true: number[] } };
   permutation_importance: { feature: string; mean: number; std: number }[]; limitations: string[];
 }
+export interface FeatureRange { min: number; max: number; mean: number }
 export interface ModelInfo {
+  feature_ranges: Record<string, FeatureRange>;
   model_name: string; model_version: string; calibration_method: string; decision_threshold: number; threshold_policy: string;
   training_dataset: { name: string; provenance: { source?: string }; sha256: string; n_train: number };
   limitations: string[]; disclaimer: string;

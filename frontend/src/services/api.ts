@@ -18,8 +18,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 export const api = {
-  predict: (payload: Record<string, number>) =>
-    req<PredictResponse>("/api/v1/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  predict: (payload: Record<string, number>, explain = true) =>
+    req<PredictResponse>(`/api/v1/predict?explain=${explain}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
   info: () => req<ModelInfo>("/api/v1/model/info"),
   metrics: () => req<Evaluation>("/api/v1/model/metrics"),
   globalShap: () => req<GlobalShap>("/api/v1/model/explainability"),

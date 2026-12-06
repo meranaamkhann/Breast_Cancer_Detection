@@ -35,6 +35,8 @@ def test_health_and_info(client):
     assert h["status"] == "ok" and h["model_loaded"]
     info = client.get("/api/v1/model/info").json()
     assert len(info["supported_features"]) == 30 and info["limitations"]
+    fr = info["feature_ranges"]
+    assert len(fr) == 30 and all(v["min"] <= v["mean"] <= v["max"] for v in fr.values())
 
 
 def test_metrics_match_saved_report(client, artifacts):

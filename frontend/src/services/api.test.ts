@@ -11,7 +11,12 @@ describe("api client", () => {
     const r = await api.predict({ radius_mean: 1 });
     expect(r.predicted_class).toBe("benign");
     const [url, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe("/api/v1/predict"); expect(init.method).toBe("POST"); expect(JSON.parse(init.body)).toEqual({ radius_mean: 1 });
+    expect(url).toBe("/api/v1/predict?explain=true"); expect(init.method).toBe("POST"); expect(JSON.parse(init.body)).toEqual({ radius_mean: 1 });
+  });
+  it("can skip explanations for live updates", async () => {
+    mockFetch(200, { predicted_class: "benign" });
+    await api.predict({}, false);
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe("/api/v1/predict?explain=false");
   });
   it("maps 422 validation details to a readable error", async () => {
     mockFetch(422, { error: "invalid_input", details: [{ field: "radius_mean", message: "must be >= 0" }] });

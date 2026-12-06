@@ -7,7 +7,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-TABS = ["Overview", "Prediction", "Results", "Explainability", "Performance"]
+TABS = ["Overview", "Workspace", "Explainability", "Performance"]
 
 
 def main(url: str):
@@ -16,12 +16,9 @@ def main(url: str):
     with sync_playwright() as p:
         b = p.chromium.launch(); page = b.new_page(viewport={"width": 1280, "height": 900}); page.goto(url)
         for t in TABS:
-            if t == "Results":  # run an analysis with the labelled sample first
-                page.get_by_role("button", name="Prediction").click()
+            page.get_by_role("button", name=t, exact=True).click()
+            if t == "Workspace":  # labelled educational sample, then let the live prediction settle
                 page.get_by_role("button", name="Load sample").click()
-                page.get_by_role("button", name="Run analysis").click()
-            else:
-                page.get_by_role("button", name=t, exact=True).click()
             page.wait_for_timeout(2500)
             f = out / f"{t.lower()}.png"; page.screenshot(path=str(f), full_page=True); shots.append(f)
         b.close()

@@ -51,6 +51,13 @@ make web               # http://localhost:5173  (Node 22)
 If the UCI download is blocked, put `wdbc.data` in `data/raw/` or use `python -m ml.data.acquire --allow-sklearn-fallback` (recorded in provenance).
 Optional: `make track && make mlflow-ui`; reproducible installs: `make lock` once, then commit `requirements.lock` and `frontend/package-lock.json`.
 
+## The interface
+Tabs: **Overview** (model, dataset, verified held-out metrics, limitations) - **Workspace** - **Explainability** - **Performance**.
+The Workspace is the interactive core: a navy sidebar with a slider *and* exact-entry box for each of the 30 measurements (tabs for mean / std. error / worst;
+ranges and starting values come from the training data via `/api/v1/model/info`), a three-series radar profile, live debounced predictions, and a
+result panel with the calibrated model estimate, conformal prediction set and input-quality flags. SHAP waterfalls are computed on demand.
+Invalid typed values pause predictions and are never auto-filled. Results are always labelled as model output, not diagnosis.
+
 ## Docker / deployment
 ```bash
 make pipeline && cp .env.example .env

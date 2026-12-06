@@ -13,7 +13,7 @@ services:
       CORS_ORIGINS: http://localhost:8080
       STORE_PREDICTIONS: "${STORE_PREDICTIONS:-false}"
       API_KEY: "${API_KEY:-}"
-      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-60}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-120}"
     volumes: ["./artifacts:/app/artifacts:ro"]
     ports: ["8000:8000"]
   frontend:

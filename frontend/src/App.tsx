@@ -2,16 +2,13 @@ import { useState } from "react";
 import Explainability from "./pages/Explainability";
 import Overview from "./pages/Overview";
 import Performance from "./pages/Performance";
-import Predict from "./pages/Predict";
-import Results from "./pages/Results";
-import type { PredictResponse } from "./types";
+import Workspace from "./pages/Workspace";
 
-const TABS = ["Overview", "Prediction", "Results", "Explainability", "Performance"] as const;
+const TABS = ["Overview", "Workspace", "Explainability", "Performance"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Overview");
-  const [result, setResult] = useState<PredictResponse | null>(null);
   return (
     <div className="min-h-screen text-slate-900">
       <header className="bg-navy-900 text-white">
@@ -24,10 +21,9 @@ export default function App() {
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className={`mx-auto px-4 py-6 ${tab === "Workspace" ? "max-w-[1500px]" : "max-w-6xl"}`}>
         {tab === "Overview" && <Overview />}
-        {tab === "Prediction" && <Predict onResult={(r) => { setResult(r); setTab("Results"); }} />}
-        {tab === "Results" && <Results r={result} />}
+        {tab === "Workspace" && <Workspace />}
         {tab === "Explainability" && <Explainability />}
         {tab === "Performance" && <Performance />}
       </main>

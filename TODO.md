@@ -9,7 +9,7 @@ external-validation tooling, SHAP global + per-prediction (cached, locked), Fast
 ML modules + 19 ML tests (via a manual runner), data acquisition fallback path, EDA, fast training, predictor, input validation, conformal, leakage tests.
 
 ## Written but NOT executed anywhere by the author (sandbox lacked fastapi, shap, sqlalchemy, alembic, pytest, npm registry, docker)
-Backend + its tests, Alembic run, SHAP code paths, frontend build/typecheck/tests, Docker builds, CI workflow, Playwright script, MLflow logging.
+Backend + its tests, Alembic run, the whole interactive Workspace UI (sliders, radar, live prediction) and its tests, SHAP code paths, frontend build/typecheck/tests, Docker builds, CI workflow, Playwright script, MLflow logging.
 Expect small first-run fixes.
 
 ## Cannot be completed by code alone
