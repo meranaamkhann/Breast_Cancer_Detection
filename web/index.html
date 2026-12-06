@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CellSight · Breast cancer detection lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff4d8d'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='14' fill='url(%23g)'/%3E%3Ccircle cx='16' cy='16' r='5' fill='white'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#070a13;--card:rgba(255,255,255,.045);--line:rgba(255,255,255,.09);--txt:#e8ecf6;--mut:#8e98b2;--pink:#ff4d8d;--vio:#8b5cf6;--cyan:#22d3ee;--good:#2dd4bf;--bad:#fb7185;--warn:#fbbf24;--r:20px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;overflow-x:hidden}
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden}
+.blob{position:absolute;border-radius:50%;filter:blur(110px);opacity:.38;animation:float 18s ease-in-out infinite}
+.b1{width:520px;height:520px;background:var(--pink);top:-160px;left:-120px}
+.b2{width:560px;height:560px;background:var(--vio);bottom:-220px;right:-160px;animation-delay:-6s}
+.b3{width:380px;height:380px;background:var(--cyan);top:38%;left:46%;opacity:.16;animation-delay:-11s}
+@keyframes float{0%,100%{transform:translate(0,0)}50%{transform:translate(40px,30px)}}
+header{position:sticky;top:0;z-index:20;backdrop-filter:blur(16px);background:rgba(7,10,19,.65);border-bottom:1px solid var(--line)}
+.bar{max-width:1560px;margin:auto;padding:12px 24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.brand small{font-weight:500;color:var(--mut);font-size:12px;letter-spacing:0;padding:3px 9px;border:1px solid var(--line);border-radius:99px}
+nav{display:flex;gap:4px;margin-left:auto;background:rgba(255,255,255,.05);padding:4px;border-radius:14px;border:1px solid var(--line)}
+nav button{all:unset;cursor:pointer;padding:8px 18px;border-radius:10px;color:var(--mut);font-weight:600;transition:.2s}
+nav button:hover{color:var(--txt)}nav button.on{background:linear-gradient(135deg,var(--pink),var(--vio));color:#fff;box-shadow:0 6px 24px -6px rgba(255,77,141,.6)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 0 rgba(251,191,36,.6);animation:pulse 1.6s infinite}.dot.ok{background:var(--good);animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(251,191,36,0)}100%{box-shadow:0 0 0 0 rgba(251,191,36,0)}}
+.stat{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:12px}
+main{max-width:1560px;margin:auto;padding:24px}
+.grid{display:grid;gap:20px}
+.detect{grid-template-columns:340px minmax(0,1fr) 380px;align-items:start}
+@media(max-width:1180px){.detect{grid-template-columns:1fr}.right{order:-1}.side{position:static!important;max-height:none!important}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;backdrop-filter:blur(14px);animation:up .5s both}
+@keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;letter-spacing:-.03em;margin:0 0 10px;font-weight:800}
+h2{font-size:17px;margin:0 0 12px;font-weight:700}h3{font-size:14px;margin:0 0 12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.grad{background:linear-gradient(90deg,var(--pink),var(--vio) 55%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--mut);max-width:760px;margin:0 0 20px}
+.side{position:sticky;top:78px;max-height:calc(100vh - 100px);overflow:auto;scrollbar-width:thin}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(255,255,255,.05);border-radius:12px;padding:4px;margin-bottom:14px}
+.seg button{all:unset;text-align:center;cursor:pointer;padding:7px 0;border-radius:9px;font-size:13px;font-weight:600;color:var(--mut);transition:.2s}
+.seg button.on{background:rgba(255,255,255,.12);color:#fff}
+.row{margin-bottom:15px}.row .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.row label{font-size:13px;text-transform:capitalize;cursor:help}
+.num{width:92px;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:9px;color:var(--cyan);text-align:right;padding:4px 8px;font:600 13px ui-monospace,Consolas,monospace}
+.num:focus{outline:2px solid var(--vio)}.num.bad{border-color:var(--bad);color:var(--bad)}
+.scale{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-top:3px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;outline:none;background-color:rgba(255,255,255,.12);background-image:linear-gradient(90deg,var(--pink),var(--vio));background-size:var(--p,50%) 100%;background-repeat:no-repeat}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,77,141,.28),0 2px 8px rgba(0,0,0,.5);cursor:grab;transition:transform .15s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.2)}
+input[type=range]::-moz-range-thumb{width:17px;height:17px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,77,141,.28);cursor:grab}
+.btn{all:unset;cursor:pointer;display:block;text-align:center;padding:10px 12px;border-radius:12px;font-weight:600;font-size:13px;border:1px solid var(--line);background:rgba(255,255,255,.05);transition:.2s;margin-top:8px}
+.btn:hover{background:rgba(255,255,255,.1);transform:translateY(-1px)}
+.btn.b{border-color:rgba(45,212,191,.5);color:var(--good)}.btn.m{border-color:rgba(251,113,133,.5);color:var(--bad)}
+.tiny{font-size:11.5px;color:var(--mut)}
+.err{background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3;border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:16px}
+.result{text-align:center;position:relative;overflow:hidden}
+.result::before{content:"";position:absolute;inset:-40% -20% auto;height:260px;background:radial-gradient(closest-side,var(--glow,rgba(139,92,246,.35)),transparent);transition:.6s;z-index:0}
+.result>*{position:relative}
+.gauge{width:100%;max-width:300px;margin:6px auto 0;display:block}
+.gauge .fill{transition:stroke-dasharray .8s cubic-bezier(.2,.8,.2,1)}
+.pct{font-size:44px;font-weight:800;letter-spacing:-.03em;margin-top:-62px;font-variant-numeric:tabular-nums}
+.pct small{font-size:16px;color:var(--mut);font-weight:600}
+.verdict{display:inline-block;margin-top:8px;padding:7px 18px;border-radius:99px;font-weight:700;font-size:15px;transition:.4s}
+.v-b{background:rgba(45,212,191,.16);color:var(--good);border:1px solid rgba(45,212,191,.4)}.v-m{background:rgba(251,113,133,.16);color:var(--bad);border:1px solid rgba(251,113,133,.4)}
+.chips{display:flex;gap:8px;justify-content:center;margin:6px 0}.chip{padding:3px 12px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
+.chip.in{color:#fff;background:linear-gradient(135deg,var(--vio),var(--pink));border-color:transparent}
+.box{text-align:left;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:14px;font-size:13px}
+.box ul{margin:6px 0 0;padding-left:18px;color:#fde68a}
+.disc{font-size:11.5px;color:#fde68a;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:14px;padding:12px 14px;margin-top:16px;animation:up .5s both}
+.bars .b{display:grid;grid-template-columns:150px 1fr 62px;gap:10px;align-items:center;margin:7px 0;font-size:12.5px}
+.bars .b span:first-child{text-transform:capitalize;color:#cfd6ea}
+.track{position:relative;height:12px;background:rgba(255,255,255,.07);border-radius:99px}
+.track i{position:absolute;top:0;height:12px;border-radius:99px;transition:all .5s}
+.track.mid::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.3)}
+.pos{background:linear-gradient(90deg,var(--vio),var(--pink))}.neg{background:linear-gradient(90deg,var(--cyan),var(--good))}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.tile{padding:18px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.tile .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.1em}.tile .v{font-size:32px;font-weight:800;letter-spacing:-.02em}.tile .c{font-size:11.5px;color:var(--mut)}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:8px 6px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+tr.sel td{color:#fff;background:rgba(139,92,246,.14)}
+.cm{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;font-size:13px;text-align:center}.cm div{padding:16px 8px;border-radius:12px;background:rgba(255,255,255,.05)}
+.cm .h{background:none;color:var(--mut);font-size:11px;padding:6px}.cm .fn{background:rgba(251,113,133,.2);color:#fecdd3}.cm .ok{background:rgba(45,212,191,.14)}
+.cm b{display:block;font-size:26px}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11.5px;border:1px solid var(--line);color:var(--mut);margin-right:6px}
+.badge.warn{color:var(--warn);border-color:rgba(251,191,36,.4)}
+.sep .r{display:grid;grid-template-columns:160px 1fr 54px;gap:10px;align-items:center;margin:11px 0;font-size:12.5px;text-transform:capitalize}
+.sep .l{position:relative;height:14px}.sep .l::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:rgba(255,255,255,.1)}
+.sep .l i{position:absolute;top:1px;width:12px;height:12px;border-radius:50%;margin-left:-6px;border:2px solid #0b1020}.sep .l .ln{position:absolute;top:6px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--good),var(--bad))}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.guide div{padding:14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:13px}.guide b{text-transform:capitalize;display:block;margin-bottom:4px}
+footer{max-width:1560px;margin:10px auto 40px;padding:0 24px;color:var(--mut);font-size:12px}
+.boot{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px;transition:opacity .5s}
+.boot.gone{opacity:0;pointer-events:none}
+.ring{width:74px;height:74px;border-radius:50%;border:4px solid rgba(255,255,255,.1);border-top-color:var(--pink);border-right-color:var(--vio);animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.boot .steps{max-width:560px;color:var(--mut);font-size:13px;min-height:90px}.boot .steps div{opacity:.55}.boot .steps div:last-child{opacity:1;color:var(--txt)}
+[hidden]{display:none!important}
+svg text{font-family:inherit}
+</style>
+</head>
+<body>
+<div class="bg"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+
+<div class="boot" id="boot">
+  <div class="ring" id="ring"></div>
+  <div><div style="font-size:26px;font-weight:800" class="grad">CellSight</div><div id="bootMsg" style="color:var(--mut);margin-top:4px">Starting…</div></div>
+  <div class="steps" id="bootSteps"></div>
+  <div class="tiny" id="bootNote">First run trains the model on your machine (about a minute). Later starts are instant.</div>
+</div>
+
+<header><div class="bar">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4d8d"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><circle cx="16" cy="16" r="14" fill="url(#lg)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="#fff"/></svg>CellSight <small>breast cancer detection · research demo</small></div>
+  <div class="stat"><span class="dot" id="dot"></span><span id="statTxt">connecting…</span></div>
+  <nav id="nav"><button data-t="detect" class="on">Detect</button><button data-t="insights">Insights</button><button data-t="model">Model</button></nav>
+</div></header>
+
+<main>
+<section id="t-detect"><div class="grid detect">
+  <aside class="card side">
+    <h2>Nuclear measurements</h2>
+    <div class="seg" id="seg"><button data-s="mean" class="on">Mean</button><button data-s="se">Std. error</button><button data-s="worst">Worst</button></div>
+    <div id="sliders"></div>
+    <button class="btn b" id="exB">Try a real benign example</button>
+    <button class="btn m" id="exM">Try a real malignant example</button>
+    <button class="btn" id="reset">Reset to dataset average</button>
+    <p class="tiny" id="exNote" style="margin-top:10px">Examples are real rows from the held-out test split of the public dataset (never used for training).</p>
+  </aside>
+  <section>
+    <h1>Breast cancer <span class="grad">detection lab</span></h1>
+    <p class="lead">Slide the cell-nucleus measurements and watch a calibrated machine-learning model respond in real time, with a plain-language look at <i>why</i>. A research and learning tool, not a diagnostic device.</p>
+    <div id="banner"></div>
+    <div class="card" style="margin-bottom:20px"><h3>Measurement profile</h3>
+      <svg id="radar" viewBox="0 0 560 400" style="width:100%;max-width:560px;display:block;margin:auto"></svg>
+      <div class="chips" id="legend"></div>
+      <p class="tiny" style="text-align:center">Each value ÷ the training-set maximum for that measurement (display scaling only).</p></div>
+    <div class="card"><h3>Why this output?</h3><div id="why" class="bars"><p class="tiny">Computing…</p></div></div>
+  </section>
+  <aside class="right">
+    <div class="card result" id="result">
+      <h3>Model output</h3>
+      <svg class="gauge" viewBox="0 0 220 125"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#2dd4bf"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ff4d8d"/></linearGradient></defs>
+        <path d="M20 110 A90 90 0 0 1 200 110" pathLength="100" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="14" stroke-linecap="round"/>
+        <path id="gfill" class="fill" d="M20 110 A90 90 0 0 1 200 110" pathLength="100" fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 100"/>
+        <line id="gtick" stroke="#fff" stroke-width="2" stroke-linecap="round"/><text id="gtxt" font-size="8" fill="#8e98b2" text-anchor="middle"></text></svg>
+      <div class="pct"><span id="pctNum">–</span><small>%</small></div>
+      <div class="tiny">model-estimated malignant likelihood</div>
+      <div id="verdict" class="verdict v-b">Waiting…</div>
+      <div class="tiny" style="margin-top:6px" id="thrNote"></div>
+      <div class="box"><div class="tiny" style="margin-bottom:6px">Conformal prediction set <span id="covTxt"></span></div><div class="chips" id="cset"></div><div id="flags"></div></div>
+    </div>
+    <div class="disc" id="disc"></div>
+  </aside>
+</div></section>
+
+<section id="t-insights" hidden><div class="grid" style="gap:20px">
+  <div class="card"><h1 style="font-size:34px">What separates <span class="grad">benign from malignant</span>?</h1><p class="lead">Average of each measurement for each class in the training data (scaled to the training maximum). The further apart the dots, the more that measurement differs between classes.</p>
+    <div class="chips" style="justify-content:flex-start"><span class="chip" style="color:var(--good)">● benign average</span><span class="chip" style="color:var(--bad)">● malignant average</span></div><div class="sep" id="sep"></div></div>
+  <div class="grid g2"><div class="card"><h3>Permutation importance (held-out test)</h3><div class="bars" id="perm"></div><p class="tiny">Drop in ROC-AUC when a feature is shuffled. Correlated features share importance, so values can be small.</p></div>
+  <div class="card"><h3>Measurement guide</h3><div class="guide" id="guide"></div></div></div>
+</div></section>
+
+<section id="t-model" hidden><div class="grid" style="gap:20px">
+  <div class="card"><h1 style="font-size:34px">Model <span class="grad">report card</span></h1><p class="lead" id="modelLead"></p><div id="badges"></div></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid g2">
+    <div class="card"><h3>ROC curve</h3><div id="roc"></div></div><div class="card"><h3>Precision–recall</h3><div id="pr"></div></div>
+    <div class="card"><h3>Calibration</h3><div id="cal"></div><p class="tiny">Closer to the diagonal = probabilities that match observed frequencies.</p></div>
+    <div class="card"><h3>Confusion matrix (test)</h3><div id="cm"></div><p class="tiny">Malignant cases called benign (false negatives) are the costliest error, so the threshold favours sensitivity.</p></div>
+  </div>
+  <div class="card"><h3>Threshold explorer (cross-validated, training data)</h3><div id="thr"></div></div>
+  <div class="grid g2"><div class="card"><h3>Model comparison (nested cross-validation)</h3><div id="cmp" style="overflow:auto"></div><p class="tiny" id="rule"></p></div>
+  <div class="card"><h3>Trust &amp; limits</h3><div id="trust"></div></div></div>
+</div></section>
+</main>
+<footer id="foot"></footer>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>String(+Number(n).toPrecision(4)),pct=(x,d=1)=>x==null?"n/a":(x*100).toFixed(d)+"%";
+const STATS=["mean","se","worst"],STAT_LABEL={mean:"mean",se:"std. error",worst:"worst"};
+const COLORS={mean:"#2dd4bf",se:"#8b5cf6",worst:"#ff4d8d"};
+let INFO,EX=[],vals={},stat="mean",seqP=0,seqE=0,tP,tE,loaded={};
+const pretty=f=>{const i=f.lastIndexOf("_"),b=f.slice(0,i).replace(/_/g," "),s=f.slice(i+1);return `${STAT_LABEL[s]} ${b}`};
+const prettyText=t=>String(t).replace(/\b([a-z_]+_(?:mean|se|worst))\b/g,m=>pretty(m));
+const stepFor=m=>m>0?Math.pow(10,Math.floor(Math.log10(m/200))):.01;
+async function api(path,body){let r;try{r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined)}catch{throw new Error("Lost connection to CellSight. Is `python run.py` still running?")}
+  let j={};try{j=await r.json()}catch{}if(!r.ok)throw new Error(j.detail||j.error||("HTTP "+r.status));return j}
+
+/* ---------- boot ---------- */
+async function boot(){
+  for(;;){let s;try{s=await api("/api/status")}catch(e){$("#bootMsg").textContent=e.message;await new Promise(r=>setTimeout(r,1500));continue}
+    $("#bootMsg").textContent=s.message;$("#bootSteps").innerHTML=s.steps.map(x=>`<div>${esc(x.msg)}</div>`).join("");
+    if(s.state==="error"){$("#ring").style.animation="none";$("#bootNote").innerHTML="Something went wrong: "+esc(s.error)+"<br>Check the terminal output, then run <b>python run.py</b> again.";return}
+    if(s.ready)break;await new Promise(r=>setTimeout(r,1200))}
+  INFO=await api("/api/info");try{EX=await api("/api/examples")}catch{}
+  resetVals();renderSliders();renderRadar(STATS.map(()=>Array(10).fill(0)));$("#disc").textContent=INFO.disclaimer;
+  $("#dot").classList.add("ok");$("#statTxt").textContent=`model ready · ${INFO.mode==="quick"?"quick":"full"} training`;
+  $("#foot").innerHTML=`Data: ${esc(INFO.data_source)} · ${INFO.n_train} training rows · model ${esc(INFO.model_name)} ${esc(INFO.model_version)}<br>Educational and research prototype. Not a medical device. Never use it to make decisions about anyone's health.`;
+  $("#boot").classList.add("gone");setTimeout(()=>$("#boot").remove(),600);schedule();
+}
+function resetVals(){vals={};for(const f in INFO.feature_ranges)vals[f]=fmt(INFO.feature_ranges[f].mean)}
+
+/* ---------- sliders ---------- */
+function validate(){const e={};for(const f in INFO.feature_ranges){const t=(vals[f]??"").trim(),n=Number(t);if(t==="")e[f]="required";else if(!Number.isFinite(n))e[f]="not a number";else if(n<0)e[f]="must be ≥ 0"}return e}
+function renderSliders(){
+  const box=$("#sliders");box.innerHTML="";
+  for(const b of INFO.base_features){const f=`${b.key}_${stat}`,r=INFO.feature_ranges[f],n=Number(vals[f]),max=Math.max(r.max,Number.isFinite(n)?n:0);
+    const d=document.createElement("div");d.className="row";
+    d.innerHTML=`<div class="top"><label title="${esc(b.description)}">${esc(b.label)}</label><input class="num" inputmode="decimal" aria-label="${f} value" value="${esc(vals[f])}"></div>
+      <input type="range" aria-label="${f}" min="0" max="${max}" step="${stepFor(r.max)}"><div class="scale"><span>0</span><span>${fmt(r.max)}</span></div>`;
+    const rg=d.querySelector("[type=range]"),nm=d.querySelector(".num");
+    const paint=()=>{const v=Number(vals[f]);rg.value=Number.isFinite(v)?v:r.mean;rg.style.setProperty("--p",(Math.min(1,Math.max(0,rg.value/max))*100)+"%");nm.classList.toggle("bad",!!validate()[f])};
+    rg.addEventListener("input",()=>{vals[f]=fmt(rg.value);nm.value=vals[f];paint();schedule()});
+    nm.addEventListener("input",()=>{vals[f]=nm.value;paint();schedule()});paint();box.appendChild(d)}
+}
+$("#seg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;stat=b.dataset.s;$$("#seg button").forEach(x=>x.classList.toggle("on",x===b));renderSliders()});
+function loadExample(label){const L=EX.filter(x=>x.label===label);if(!L.length)return;const x=L[Math.floor(Math.random()*L.length)];
+  for(const f in x.values)vals[f]=fmt(x.values[f]);renderSliders();schedule();
+  $("#exNote").innerHTML=`Loaded a <b>real held-out example</b> from the dataset (its recorded label: <b style="color:var(${label==="benign"?"--good":"--bad"})">${label}</b>). Compare that with the model output →`}
+$("#exB").onclick=()=>loadExample("benign");$("#exM").onclick=()=>loadExample("malignant");
+$("#reset").onclick=()=>{resetVals();renderSliders();schedule();$("#exNote").textContent="Reset to the training-set average."};
+
+/* ---------- live prediction ---------- */
+function payload(){const o={};for(const f in vals)o[f]=Number(vals[f]);return {features:o}}
+function schedule(){
+  clearTimeout(tP);clearTimeout(tE);const err=validate(),k=Object.keys(err).length;
+  $("#banner").innerHTML=k?`<div class="err">⚠ ${k} value${k>1?"s are":" is"} invalid (${Object.entries(err).slice(0,3).map(([f,m])=>esc(pretty(f))+": "+m).join(", ")}${k>3?"…":""}). Predictions are paused; nothing is auto-filled.</div>`:"";
+  if(k)return;tP=setTimeout(run,220);tE=setTimeout(explain,520)}
+async function run(){const id=++seqP;let r;try{r=await api("/api/predict",payload())}catch(e){if(id===seqP)$("#banner").innerHTML=`<div class="err">${esc(e.message)}</div>`;return}
+  if(id!==seqP)return;showResult(r)}
+async function explain(){const id=++seqE;let r;try{r=await api("/api/explain",payload())}catch(e){return}
+  if(id!==seqE)return;showWhy(r.explanation)}
+
+let curP=0;
+function showResult(r){
+  const p=r.probabilities.malignant,mal=r.predicted_class==="malignant",thr=r.decision_threshold;
+  $("#gfill").setAttribute("stroke-dasharray",`${(p*100).toFixed(1)} 100`);
+  const a=Math.PI*thr,cx=110-Math.cos(a)*84,cy=110-Math.sin(a)*84,dx=110-Math.cos(a)*100,dy=110-Math.sin(a)*100,t=$("#gtick");
+  t.setAttribute("x1",cx);t.setAttribute("y1",cy);t.setAttribute("x2",dx);t.setAttribute("y2",dy);
+  const gt=$("#gtxt");gt.setAttribute("x",110-Math.cos(a)*112);gt.setAttribute("y",110-Math.sin(a)*112+3);gt.textContent="threshold";
+  countTo(p*100);
+  const v=$("#verdict");v.className="verdict "+(mal?"v-m":"v-b");v.textContent=mal?"Model leans malignant":"Model leans benign";
+  $("#result").style.setProperty("--glow",mal?"rgba(251,113,133,.35)":"rgba(45,212,191,.28)");
+  $("#thrNote").textContent=`Not a diagnosis. Decision threshold ${thr.toFixed(2)} was set on training data to favour catching malignant cases.`;
+  const c=r.conformal;$("#covTxt").textContent=`(${Math.round(c.target_class_coverage*100)}% target)`;
+  $("#cset").innerHTML=["benign","malignant"].map(k=>`<span class="chip ${c.prediction_set.includes(k)?"in":""}">${k}</span>`).join("")+(c.prediction_set.length===2?'<div class="tiny" style="width:100%;text-align:center">Model can’t separate the classes at this level</div>':c.prediction_set.length===0?'<div class="tiny" style="width:100%;text-align:center">Atypical for both classes</div>':"");
+  $("#flags").innerHTML=r.uncertainty.reasons.length?`<ul>${r.uncertainty.reasons.map(x=>`<li>${esc(prettyText(x))}</li>`).join("")}</ul>`:'<div class="tiny" style="margin-top:8px">No input-quality flags. That does not guarantee reliability.</div>';
+  renderRadar(STATS.map(s=>normVals(s)));
+}
+function countTo(target){const el=$("#pctNum"),from=curP,t0=performance.now();curP=target;
+  (function f(t){const k=Math.min(1,(t-t0)/600),e=1-Math.pow(1-k,3);el.textContent=(from+(target-from)*e).toFixed(1);if(k<1)requestAnimationFrame(f)})(t0)}
+function showWhy(ex){
+  if(!ex||!ex.contributions){$("#why").innerHTML='<p class="tiny">Explanation unavailable.</p>';return}
+  const m=Math.max(...ex.contributions.map(c=>Math.abs(c.shap)),1e-9);
+  $("#why").innerHTML=ex.contributions.map(c=>{const w=Math.abs(c.shap)/m*50,pos=c.shap>0;
+    return `<div class="b"><span>${esc(pretty(c.feature))} = ${fmt(c.value)}</span><div class="track mid"><i class="${pos?"pos":"neg"}" style="${pos?"left:50%":"right:50%"};width:${w}%"></i></div><span style="text-align:right;color:${pos?"var(--bad)":"var(--good)"}">${pos?"+":""}${(c.shap*100).toFixed(1)}</span></div>`}).join("")+
+    `<p class="tiny" style="margin-top:10px">Pink bars push the model toward <b>malignant</b>, teal toward <b>benign</b> (percentage points). Starting from an average case (${(ex.base_value*100).toFixed(0)}%), ${ex.n_other_features} smaller features add ${(ex.other_features_sum*100).toFixed(1)} points, arriving at ${(ex.output_value*100).toFixed(0)}%. ${esc(ex.caveat)}</p>`}
+
+/* ---------- radar (tweened) ---------- */
+const AX=10,CX=280,CY=200,R=130;let radarNow=[[0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0]];
+const ptAt=(i,v)=>{const a=-Math.PI/2+i*2*Math.PI/AX;return [CX+Math.cos(a)*R*v,CY+Math.sin(a)*R*v]};
+function normVals(s){return INFO.base_features.map(b=>{const f=`${b.key}_${s}`,v=Number(vals[f]),mx=INFO.feature_ranges[f].max;return Number.isFinite(v)&&mx>0?Math.min(1,Math.max(0,v/mx)):0})}
+function renderRadar(target){
+  const svg=$("#radar");if(!svg.dataset.init){let h="";[.2,.4,.6,.8,1].forEach(r=>h+=`<polygon points="${INFO.base_features.map((_,i)=>ptAt(i,r).join(",")).join(" ")}" fill="none" stroke="rgba(255,255,255,.12)"/>`);
+    INFO.base_features.forEach((b,i)=>{const [x,y]=ptAt(i,1),[lx,ly]=ptAt(i,1.16),an=Math.abs(lx-CX)<10?"middle":lx>CX?"start":"end";h+=`<line x1="${CX}" y1="${CY}" x2="${x}" y2="${y}" stroke="rgba(255,255,255,.12)"/><text x="${lx}" y="${ly+4}" font-size="11.5" fill="#aab3cc" text-anchor="${an}">${esc(b.label)}</text>`});
+    STATS.forEach(s=>h+=`<polygon id="rp-${s}" fill="${COLORS[s]}" fill-opacity=".18" stroke="${COLORS[s]}" stroke-width="2.2" stroke-linejoin="round"/>`);svg.innerHTML=h;svg.dataset.init=1;
+    $("#legend").innerHTML=STATS.map(s=>`<span class="chip" style="color:${COLORS[s]}">● ${STAT_LABEL[s]}</span>`).join("")}
+  const from=radarNow.map(a=>a.slice()),t0=performance.now();
+  (function f(t){const k=Math.min(1,(t-t0)/450),e=1-Math.pow(1-k,3);STATS.forEach((s,si)=>{const cur=target[si].map((v,i)=>from[si][i]+(v-from[si][i])*e);radarNow[si]=cur;
+    $("#rp-"+s).setAttribute("points",cur.map((v,i)=>ptAt(i,v).join(",")).join(" "))});if(k<1)requestAnimationFrame(f)})(t0)}
+
+/* ---------- tabs ---------- */
+$("#nav").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!INFO)return;const t=b.dataset.t;
+  $$("#nav button").forEach(x=>x.classList.toggle("on",x===b));["detect","insights","model"].forEach(n=>$("#t-"+n).hidden=n!==t);
+  if(t==="insights"&&!loaded.i){loaded.i=1;loadInsights()}if(t==="model"&&!loaded.m){loaded.m=1;loadModel()}window.scrollTo(0,0)});
+
+async function loadInsights(){
+  try{const [ins,ev]=await Promise.all([api("/api/insights"),api("/api/metrics")]);
+  $("#sep").innerHTML=ins.class_separation.map(c=>{const a=Math.min(c.benign_norm,c.malignant_norm)*100,w=Math.abs(c.malignant_norm-c.benign_norm)*100;
+    return `<div class="r"><span>${esc(pretty(c.feature))}</span><div class="l"><div class="ln" style="left:${a}%;width:${w}%"></div><i style="left:${c.benign_norm*100}%;background:var(--good)"></i><i style="left:${c.malignant_norm*100}%;background:var(--bad)"></i></div><span class="tiny" style="text-align:right">${c.standardised_diff.toFixed(1)}σ</span></div>`}).join("");
+  const pm=ev.permutation_importance.slice(0,10),mx=Math.max(...pm.map(p=>p.mean),1e-9);
+  $("#perm").innerHTML=pm.map(p=>`<div class="b"><span>${esc(pretty(p.feature))}</span><div class="track"><i class="pos" style="left:0;width:${Math.max(0,p.mean)/mx*100}%"></i></div><span style="text-align:right">${p.mean.toFixed(4)}</span></div>`).join("");
+  $("#guide").innerHTML=INFO.base_features.map(b=>`<div><b>${esc(b.label)}</b>${esc(b.description)}</div>`).join("")}catch(e){$("#sep").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
+
+/* ---------- model tab ---------- */
+function curve(xs,ys,diag){const W=300,H=250,P=34,sx=v=>P+v*(W-2*P),sy=v=>H-P-v*(H-2*P);
+  const d=xs.map((x,i)=>`${i?"L":"M"}${sx(x).toFixed(1)},${sy(ys[i]).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:380px"><defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#ff4d8d"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+  ${[0,.25,.5,.75,1].map(t=>`<line x1="${sx(t)}" x2="${sx(t)}" y1="${sy(0)}" y2="${sy(1)}" stroke="rgba(255,255,255,.07)"/><line x1="${sx(0)}" x2="${sx(1)}" y1="${sy(t)}" y2="${sy(t)}" stroke="rgba(255,255,255,.07)"/>`).join("")}
+  ${diag?`<line x1="${sx(0)}" y1="${sy(0)}" x2="${sx(1)}" y2="${sy(1)}" stroke="#8e98b2" stroke-dasharray="4"/>`:""}<path d="${d}" fill="none" stroke="url(#cg)" stroke-width="3" stroke-linejoin="round"/></svg>`}
+async function loadModel(){
+  let ev;try{ev=await api("/api/metrics")}catch(e){$("#tiles").innerHTML=`<div class="err">${esc(e.message)}</div>`;return}
+  const t=ev.test,m=t.at_threshold,ci=t.ci_95;
+  $("#modelLead").innerHTML=`Selected model: <b>${esc(ev.selected_model.replace(/_/g," "))}</b> with <b>${esc(ev.calibration.selected)}</b> calibration. Every number below was computed by the training pipeline on a held-out test set of ${t.n} samples (${t.n_malignant} malignant) that was used exactly once.`;
+  $("#badges").innerHTML=`<span class="badge ${ev.mode==="quick"?"warn":""}">${ev.mode==="quick"?"Quick training · 3 candidate models (run python run.py --full --retrain for all 9)":"Full model comparison"}</span><span class="badge">threshold ${ev.threshold.value.toFixed(2)}</span><span class="badge">${INFO.data_official?"official UCI data":"fallback data copy"}</span>`;
+  const tile=(k,v,c)=>`<div class="tile"><div class="k">${k}</div><div class="v grad">${v}</div><div class="c">${c}</div></div>`,rng=(k,f)=>ci[k]?`95% CI ${ci[k].map(f).join(" – ")}`:"";
+  $("#tiles").innerHTML=tile("Sensitivity",pct(m.sensitivity),rng("sensitivity",pct))+tile("Specificity",pct(m.specificity),rng("specificity",pct))+tile("ROC-AUC",m.roc_auc.toFixed(3),rng("roc_auc",x=>x.toFixed(3)))+tile("Brier score",m.brier.toFixed(3),"lower is better · "+rng("brier",x=>x.toFixed(3)));
+  $("#roc").innerHTML=curve(ev.curves.roc.fpr,ev.curves.roc.tpr,true)+'<div class="tiny">x: false-positive rate · y: sensitivity</div>';
+  $("#pr").innerHTML=curve(ev.curves.pr.recall,ev.curves.pr.precision)+'<div class="tiny">x: recall · y: precision</div>';
+  $("#cal").innerHTML=curve(ev.curves.calibration.prob_pred,ev.curves.calibration.prob_true,true)+'<div class="tiny">x: predicted · y: observed</div>';
+  const c=m.confusion;$("#cm").innerHTML=`<div class="cm"><div class="h"></div><div class="h">predicted benign</div><div class="h">predicted malignant</div><div class="h">actual benign</div><div class="ok"><b>${c.tn}</b>correct</div><div>${c.fp}<br><span class="tiny">false alarm</span></div><div class="h">actual malignant</div><div class="fn"><b>${c.fn}</b>missed</div><div class="ok"><b>${c.tp}</b>correct</div></div>`;
+  const tr=ev.threshold.oof_tradeoff;$("#thr").innerHTML=`<input id="thrS" type="range" min="0" max="${tr.length-1}" step="1" value="${tr.findIndex(x=>x.threshold>=ev.threshold.value)}"><div id="thrO" style="margin-top:12px"></div><p class="tiny">${esc(ev.threshold.policy)}</p>`;
+  const upd=()=>{const r=tr[+$("#thrS").value];$("#thrS").style.setProperty("--p",(+$("#thrS").value/(tr.length-1)*100)+"%");$("#thrO").innerHTML=`Threshold <b>${r.threshold.toFixed(2)}</b> → sensitivity <b style="color:var(--good)">${pct(r.sensitivity)}</b>, specificity <b style="color:var(--pink)">${pct(r.specificity)}</b> ${Math.abs(r.threshold-ev.threshold.value)<.03?'<span class="badge">≈ chosen</span>':""}`};$("#thrS").oninput=upd;upd();
+  $("#cmp").innerHTML=`<table><tr><th>model</th><th>ROC-AUC</th><th>sens.</th><th>spec.</th><th>Brier</th></tr>${ev.nested_cv.map(r=>`<tr class="${r.model===ev.selected_model?"sel":""}"><td>${esc(r.model.replace(/_/g," "))}${r.model===ev.selected_model?" ✓":""}</td><td>${r.metrics.roc_auc.mean.toFixed(3)}</td><td>${pct(r.metrics.sensitivity.mean)}</td><td>${pct(r.metrics.specificity.mean)}</td><td>${r.metrics.brier.mean.toFixed(3)}</td></tr>`).join("")}</table>`;
+  $("#rule").textContent="Selection rule: "+ev.selection_rule;
+  const cv=t.conformal_coverage,x=INFO.external_validation;
+  $("#trust").innerHTML=`<p><b>Conformal sets</b>: target ${pct(cv.target_coverage,0)} per class; observed benign ${pct(cv.coverage_benign)}, malignant ${pct(cv.coverage_malignant)} on the test set (small sample, noisy).</p>
+   <p><b>External validation</b>: ${x?`evaluated on independent data (${esc(x.source)}), n=${x.n}.`:"<span style='color:var(--warn)'>none performed.</span> All numbers come from a single dataset and do not show performance on other populations."}</p>
+   <p><b>Data</b>: ${esc(INFO.data_source)}.</p><ul class="tiny" style="padding-left:18px">${INFO.limitations.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
+}
+boot();
+</script>
+</body>
+</html>

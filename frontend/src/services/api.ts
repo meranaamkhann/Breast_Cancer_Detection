@@ -12,7 +12,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   try { res = await fetch(API_BASE + path, init); } catch { throw new ApiError(0, [{ message: "Cannot reach the API server" }]); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = res.status === 429 ? "Too many requests - please wait and retry" : (body.detail ?? body.error ?? "Request failed");
+    const msg = res.status === 429 ? "Too many requests - please wait and retry"
+      : typeof body.detail === "string" ? body.detail
+      : body.error ? String(body.error)
+      : res.status >= 500 ? `The API did not return a usable response (HTTP ${res.status}). Is the backend running on port 8000, and have the model artifacts been generated (make pipeline)?`
+      : `Request failed (HTTP ${res.status})`;
     throw new ApiError(res.status, body.details ?? [{ message: msg }]);
   }
   return body as T;

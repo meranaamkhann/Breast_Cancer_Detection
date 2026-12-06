@@ -29,7 +29,7 @@ set uses 9 ordinal cytology scores, Breast Cancer Coimbra uses blood/anthropomet
 and image sets such as BreakHis require re-extracting features with a different pipeline. **Do not pool or force-fit them.**
 A random split of WDBC is not external validation.
 
-Machinery for the real thing exists: `make external CSV=site.csv SRC="Site, year, scanner"` runs `ml/evaluation/external_validate.py`, which
+Machinery for the real thing exists: `python -m ml.evaluation.external_validate --csv site.csv --source "Site, year, scanner" --independent-confirmed` runs `ml/evaluation/external_validate.py`, which
 refuses (a) mismatched schemas, (b) any row identical to a training row, (c) runs without `--independent-confirmed`; it evaluates the saved model at
 the saved threshold (no re-tuning), reports bootstrap CIs, conformal coverage and the OOD-flag rate, and writes `artifacts/external_validation.json`,
 which the Performance page then displays. Until that file exists the app says no external validation was performed.

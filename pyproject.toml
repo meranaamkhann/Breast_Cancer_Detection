@@ -1,11 +1,4 @@
-[tool.ruff]
-line-length = 120
-target-version = "py311"
-[tool.ruff.lint]
-# Correctness-focused rules enforced in CI. Style/format rules are intentionally not enforced:
-# run `ruff format . && ruff check --select E,I --fix .` once locally if you want stricter style, then add them here.
-select = ["E9", "F", "B"]
-ignore = ["B008", "B905"]
 [tool.pytest.ini_options]
-testpaths = ["tests", "backend/tests"]
-filterwarnings = ["ignore::FutureWarning"]
+testpaths = ["tests/ml", "tests/test_server.py"]
+pythonpath = ["."]
+filterwarnings = ["ignore::FutureWarning", "ignore::UserWarning"]

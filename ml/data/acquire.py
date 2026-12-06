@@ -61,50 +61,59 @@ def verify(df: pd.DataFrame) -> dict:
     return report
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--raw-dir", default="data/raw")
-    ap.add_argument("--processed", default="data/processed/wdbc.csv")
-    ap.add_argument("--allow-sklearn-fallback", action="store_true")
-    args = ap.parse_args()
-
-    raw_dir = Path(args.raw_dir)
+def acquire(raw_dir="data/raw", processed="data/processed/wdbc.csv", allow_fallback=False, log=print) -> dict:
+    """Fetch + verify + write processed data. Returns the provenance dict. Raises RuntimeError if the official
+    source is unavailable and fallback is not allowed."""
+    raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
     raw_path = raw_dir / "wdbc.data"
     prov = {"acquired_at_utc": datetime.now(timezone.utc).isoformat(), "dataset_page": UCI_PAGE}
-
     ids = None
     try:
         if not raw_path.exists():
             urllib.request.urlretrieve(UCI_URL, raw_path)
         df, ids = parse_wdbc(raw_path)
-        prov.update(source="UCI Machine Learning Repository (official)", url=UCI_URL,
-                    raw_sha256=file_sha256(raw_path))
+        verify(df)
+        prov.update(source="UCI Machine Learning Repository (official)", url=UCI_URL, raw_sha256=file_sha256(raw_path),
+                    official=True)
     except Exception as exc:  # network failure, parse failure, ...
-        print(f"[acquire] Could not obtain official UCI file: {exc}", file=sys.stderr)
-        if not args.allow_sklearn_fallback:
-            print("[acquire] Aborting. Download wdbc.data manually into data/raw/ or re-run "
-                  "with --allow-sklearn-fallback (labelled, not identical-by-proof).", file=sys.stderr)
-            return 1
+        raw_path.unlink(missing_ok=True) if raw_path.exists() and raw_path.stat().st_size < 1000 else None
+        log(f"Official UCI download unavailable ({type(exc).__name__}) - are you offline?")
+        if not allow_fallback:
+            raise RuntimeError("Official UCI download failed; place wdbc.data in data/raw/ or allow the labelled fallback.") from exc
         df = from_sklearn()
-        prov.update(source="scikit-learn bundled copy of WDBC (FALLBACK; not verified against UCI)",
-                    url=None, raw_sha256=None)
-        print("[acquire] WARNING: using scikit-learn's bundled copy. This is recorded in provenance.")
-
+        prov.update(source="scikit-learn bundled copy of WDBC (fallback; UCI download unavailable)", url=None,
+                    raw_sha256=None, official=False)
+        log("Using scikit-learn's bundled copy of WDBC instead (recorded in provenance and shown in the app)")
     prov["checks"] = verify(df)
     prov["license"] = "CC BY 4.0 as listed on the UCI dataset page (verify on the page)"
     prov["citation"] = ("Wolberg, W., Mangasarian, O., Street, N., Street, W. (1993). "
                         "Breast Cancer Wisconsin (Diagnostic). UCI Machine Learning Repository.")
-    out = Path(args.processed)
+    out = Path(processed)
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
+    gp = out.with_name("groups.csv")
     if ids is not None:
-        ids.to_frame().to_csv(out.with_name("groups.csv"), index=False)
-    elif out.with_name("groups.csv").exists():
-        out.with_name("groups.csv").unlink()
+        ids.to_frame().to_csv(gp, index=False)
+    elif gp.exists():
+        gp.unlink()
     prov["processed_path"] = str(out)
     prov["processed_sha256"] = file_sha256(out)
     (raw_dir / "PROVENANCE.json").write_text(json.dumps(prov, indent=2))
+    return prov
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--raw-dir", default="data/raw")
+    ap.add_argument("--processed", default="data/processed/wdbc.csv")
+    ap.add_argument("--allow-sklearn-fallback", action="store_true")
+    a = ap.parse_args()
+    try:
+        prov = acquire(a.raw_dir, a.processed, a.allow_sklearn_fallback)
+    except RuntimeError as e:
+        print(f"[acquire] {e}", file=sys.stderr)
+        return 1
     print(json.dumps(prov["checks"], indent=2))
     return 0
 

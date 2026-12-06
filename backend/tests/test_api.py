@@ -152,3 +152,13 @@ def test_db_url_normalisation():
     assert normalize_db_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
     assert normalize_db_url("postgresql://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
     assert normalize_db_url("sqlite:///x.db") == "sqlite:///x.db"
+
+
+def test_api_stays_up_and_explains_when_artifacts_are_missing(tmp_path, monkeypatch, row):
+    empty = tmp_path / "no_artifacts"; empty.mkdir()
+    with _make_client(empty, tmp_path, monkeypatch) as c:
+        h = c.get("/api/v1/health")
+        assert h.status_code == 503 and h.json()["model_loaded"] is False
+        for r in (c.post("/api/v1/predict", json=row), c.get("/api/v1/model/info"), c.get("/api/v1/model/metrics")):
+            assert r.status_code == 503 and "make pipeline" in r.json()["detail"]
+        assert c.get("/api/v1/predictions").status_code == 200  # independent of the model

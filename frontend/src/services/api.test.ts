@@ -22,6 +22,14 @@ describe("api client", () => {
     mockFetch(422, { error: "invalid_input", details: [{ field: "radius_mean", message: "must be >= 0" }] });
     await expect(api.predict({})).rejects.toThrow("radius_mean: must be >= 0");
   });
+  it("turns an empty 5xx (dead backend behind a proxy) into an actionable message", async () => {
+    mockFetch(500, {});
+    await expect(api.info()).rejects.toThrow(/Is the backend running on port 8000.*make pipeline/);
+  });
+  it("surfaces the server's own 503 detail (e.g. missing artifacts)", async () => {
+    mockFetch(503, { detail: "Missing artifact artifacts/model.joblib. Run `make pipeline` first." });
+    await expect(api.metrics()).rejects.toThrow(/Missing artifact/);
+  });
   it("reports rate limiting clearly", async () => {
     mockFetch(429, { error: "rate_limited" });
     await expect(api.predict({})).rejects.toThrow(/Too many requests/);

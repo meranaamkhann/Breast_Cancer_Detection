@@ -37,7 +37,9 @@ export default function Overview() {
         <Card title="Limitations"><ul className="list-disc space-y-1 pl-5 text-sm">{info.data.limitations.map((l) => <li key={l}>{l}</li>)}</ul></Card>
       </>)}
       <Card title="Recent predictions">
-        {hist.data?.enabled ? (hist.data.items.length ? <ul className="text-sm">{hist.data.items.map((i) => <li key={i.id}>{new Date(i.created_at).toLocaleString()} – {i.predicted_class} ({pct(i.probability_malignant)})</li>)}</ul> : <p className="text-sm">No stored predictions.</p>)
+        {hist.error ? <p role="alert" className="text-sm text-red-800">Could not load prediction history: {hist.error}</p>
+          : !hist.data ? <p className="text-sm text-slate-500">Loading…</p>
+          : hist.data.enabled ? (hist.data.items.length ? <ul className="text-sm">{hist.data.items.map((i) => <li key={i.id}>{new Date(i.created_at).toLocaleString()} – {i.predicted_class} ({pct(i.probability_malignant)})</li>)}</ul> : <p className="text-sm">No stored predictions.</p>)
           : <p className="text-sm text-slate-600">Prediction history is disabled (default). Enable with STORE_PREDICTIONS=true.</p>}
       </Card>
     </div>

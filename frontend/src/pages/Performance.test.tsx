@@ -33,4 +33,12 @@ describe("Performance page", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/sensitivity/i)).not.toBeInTheDocument();
   });
+  it("overview does not claim history is disabled when the history request failed", async () => {
+    (api.info as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+    (api.metrics as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+    (api.history as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("history down"));
+    render(<Overview />);
+    expect(await screen.findByText(/Could not load prediction history: history down/)).toBeInTheDocument();
+    expect(screen.queryByText(/history is disabled/i)).not.toBeInTheDocument();
+  });
 });

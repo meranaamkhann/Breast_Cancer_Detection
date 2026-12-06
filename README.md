@@ -1,81 +1,54 @@
-# OncoPredict - explainable breast-tumour malignancy risk assessment (research prototype)
+# CellSight — breast cancer detection lab (research demo)
 
 > This application is an educational and research prototype. It has not been validated for clinical use and must not be used to diagnose, rule out, or make treatment decisions about breast cancer. Results require interpretation by qualified healthcare professionals.
 
-An end-to-end ML system on the Wisconsin Diagnostic Breast Cancer (WDBC) data: leak-free nested-CV model comparison, calibration (none / Platt / isotonic),
-a sensitivity-oriented threshold chosen on training data, bootstrap CIs, conformal prediction sets, SHAP (waterfall + global) and permutation importance,
-OOD heuristics, optional MLflow tracking, FastAPI + PostgreSQL (Alembic) backend, React/TypeScript/Tailwind frontend, Docker, CI.
+Slide the 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a calibrated ML model respond live — with an animated probability gauge,
+a radar profile, a conformal prediction set, input-quality warnings and a plain-language "why this output?" built from Shapley values.
 
-**No performance numbers are written in this README on purpose.** Run the pipeline and read `artifacts/evaluation.json` or the app's Performance page.
-Status and verification limits: [TODO.md](TODO.md).
+![detect](docs/screenshots/3_malignant_example.png)
 
-## Architecture
-```mermaid
-flowchart LR
-  UCI[(UCI wdbc.data)] -->|ml.data.acquire| RAW[data/raw + PROVENANCE.json]
-  RAW --> PROC[data/processed/wdbc.csv]
-  PROC --> EDA[ml.data.eda]
-  PROC --> TRAIN[ml.training.train]
-  TRAIN --> ART[(artifacts: model.joblib, metadata.json, evaluation.json)]
-  ART --> SHAPG[ml.explainability.explain_global]
-  ART --> API[FastAPI]
-  API <--> PG[(PostgreSQL via Alembic, opt-in history)]
-  UI[React + TS + Tailwind] -->|/api/v1| API
-  EXT[independent CSV] -->|ml.evaluation.external_validate| ART
-```
-
-## Model pipeline
-```mermaid
-flowchart TD
-  D[569 rows] --> S{{Stratified 80/20 split}}
-  S -->|test: untouched| T[Final one-shot evaluation + bootstrap CI]
-  S -->|train| N[Nested CV: 5 outer x 3 inner grid search, scaler inside Pipeline]
-  N --> R[Pre-declared selection rule: AUC within 0.005, then sensitivity, then Brier]
-  R --> C[Calibration compare: none / sigmoid / isotonic - out-of-fold, tuning inside folds]
-  C --> TH[Threshold: highest t<=0.5 with OOF sensitivity >= target]
-  C --> CF[Class-conditional conformal cut-offs]
-  TH --> F[Final model fit on train]
-  CF --> F
-  F --> T
-```
-
-## Quick start (local)
+## Run it (one command)
 ```bash
-python -m venv .venv && source .venv/bin/activate
+# Windows: double-click start.bat        macOS/Linux: ./start.sh
+# or manually:
 pip install -r requirements.txt
-make pipeline          # data -> EDA -> train/evaluate -> SHAP   (several minutes)
-make test              # ruff + pytest + frontend typecheck/tests
-make api               # http://localhost:8000/docs
-make web               # http://localhost:5173  (Node 22)
+python run.py
 ```
-If the UCI download is blocked, put `wdbc.data` in `data/raw/` or use `python -m ml.data.acquire --allow-sklearn-fallback` (recorded in provenance).
-Optional: `make track && make mlflow-ui`; reproducible installs: `make lock` once, then commit `requirements.lock` and `frontend/package-lock.json`.
+Your browser opens at http://127.0.0.1:8000. **First run only:** it downloads the dataset, trains the model (about a minute — the page shows live progress), then starts.
+Later runs start instantly. Needs Python 3.10+ and nothing else (no Node, no database, no second terminal).
 
-## The interface
-Tabs: **Overview** (model, dataset, verified held-out metrics, limitations) - **Workspace** - **Explainability** - **Performance**.
-The Workspace is the interactive core: a navy sidebar with a slider *and* exact-entry box for each of the 30 measurements (tabs for mean / std. error / worst;
-ranges and starting values come from the training data via `/api/v1/model/info`), a three-series radar profile, live debounced predictions, and a
-result panel with the calibrated model estimate, conformal prediction set and input-quality flags. SHAP waterfalls are computed on demand.
-Invalid typed values pause predictions and are never auto-filled. Results are always labelled as model output, not diagnosis.
+| Command | What it does |
+|---|---|
+| `python run.py` | start (trains first time) |
+| `python run.py --full --retrain` | retrain with the full 9-model comparison (slower, a few minutes) |
+| `python run.py --port 8001` | different port |
+| `python run.py --strict-data` | fail instead of using the labelled fallback data copy |
 
-## Docker / deployment
+If the official UCI download is blocked, the app uses scikit-learn's bundled copy of WDBC and **says so** in the footer and on the Model tab.
+
+## What you get
+- **Detect** — sliders + exact-entry boxes (ranges and starting points come from the training data), real held-out benign/malignant examples, live gauge, radar, conformal set, flags, Shapley "why".
+- **Insights** — what separates the classes, permutation importance, measurement guide.
+- **Model** — sensitivity/specificity/ROC-AUC/Brier with bootstrap CIs, ROC/PR/calibration curves, confusion matrix, interactive threshold explorer, model comparison, trust & limits.
+Every number shown is produced by the training pipeline (`artifacts/evaluation.json`); nothing is hard-coded.
+
+![model](docs/screenshots/5_model.png)
+
+## How it's built (and why you can trust the evaluation)
+Stratified 80/20 split with the test set used once · scaling inside every pipeline fold · nested CV for model choice · calibration (none/Platt/isotonic) and the decision
+threshold chosen from cross-validated training predictions with tuning inside each fold · conformal prediction sets · bootstrap CIs · identifier-leakage guard.
+Details: [docs/METHODOLOGY.md](docs/METHODOLOGY.md), [docs/DATASET.md](docs/DATASET.md), [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
+
+## Tests
 ```bash
-make pipeline && cp .env.example .env
-docker compose up --build                       # UI :8080, API :8000/docs (migrations run at container start)
-DOMAIN=... POSTGRES_PASSWORD=... docker compose -f docker-compose.prod.yml up -d --build   # HTTPS via Caddy
+pytest -q                          # 19 ML tests + 5 server tests
+pip install playwright && playwright install chromium
+python tests/e2e/ui_check.py       # real browser, first-run path, sliders, tabs, mobile, console errors
 ```
-Managed hosting: `render.yaml` (API + Postgres + static site) and `frontend/vercel.json`; set `VITE_API_BASE` and `CORS_ORIGINS`.
-Commit the trained artifacts for image-baked deploys (`git add -f artifacts/model.joblib artifacts/*.json artifacts/figures`).
 
-## Safety, privacy, security
-No identifiers are accepted or stored; history is off by default; strict input validation (no defaults/coercion); optional API key, rate limiting,
-security headers, Prometheus metrics (`/metrics`, internal). Putting this on the public internet still needs authentication/SSO, TLS (provided by the prod compose), monitoring and legal/regulatory review.
+## Limitations (please read)
+One small historical dataset (569 samples); **no independent external validation was performed** (tooling exists: `ml/evaluation/external_validate.py`); possible demographic
+bias and distribution shift; conformal guarantees are approximate and void under shift; input warnings are heuristics. A "benign" output never rules out cancer and a
+"malignant" output never confirms it. Clinical use would need prospective multi-site validation and regulatory review — not done, not claimed.
 
-## Docs
-[DATASET](docs/DATASET.md) - [METHODOLOGY](docs/METHODOLOGY.md) - [MODEL_CARD](docs/MODEL_CARD.md) - [API](docs/API_DOCUMENTATION.md) - [CONTRIBUTING](CONTRIBUTING.md) - notebook: `notebooks/01_walkthrough.ipynb`.
-Screenshots: run `make screenshots` (needs the stack running + Playwright) to generate real UI captures and `docs/SCREENSHOTS.md`.
-
-## Limitations & responsible AI
-Small historical single-source dataset; **no independent external validation was performed** (tooling provided, see DATASET.md); possible demographic bias and
-distribution shift; conformal guarantees are approximate and void under shift; OOD flags are heuristic; a "benign" output never rules out cancer and a "malignant" output never confirms it.
-Clinical use would require multi-site prospective validation and regulatory review - not done and not claimed.
+Screenshots above were captured from an automated test run in an offline sandbox, so they use the bundled data copy; yours will show whichever source your machine used.

@@ -28,7 +28,7 @@ class Predictor:
         d = Path(artifact_dir)
         for f in ("model.joblib", "metadata.json", "evaluation.json", "background.csv"):
             if not (d / f).exists():
-                raise ArtifactError(f"Missing artifact {d / f}. Run `make pipeline` first.")
+                raise ArtifactError(f"Missing artifact {d / f}. Run `python run.py` to train it.")
         self.dir = d
         self.model = joblib.load(d / "model.joblib")
         self.metadata = json.loads((d / "metadata.json").read_text())
@@ -100,23 +100,16 @@ class Predictor:
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
-        try:
-            from ml.explainability.shap_utils import build_explainer, explain, top_contributions
+        from ml.explainability.shapley import shapley_values, top_contributions
 
-            with self._lock:  # explainers are not guaranteed thread-safe; also bounds CPU use
-                if self._explainer is None:
-                    self._explainer = build_explainer(self.model, self.background)
-                e = explain(self._explainer, X, max_evals=300)
-            vals = e.values[0]
-            top = top_contributions(vals, X.iloc[0].to_numpy())
-            shown = sum(c["shap"] for c in top)
-            out = {"method": "SHAP (permutation explainer)", "units": "malignant-probability points",
-                   "base_value": float(e.base_values[0]), "contributions": top,
-                   "other_features_sum": float(vals.sum() - shown), "n_other_features": len(vals) - len(top),
-                   "caveat": "Describes the model's behaviour, not medical causation."}
-            self._cache[key] = out
-            if len(self._cache) > 256:
-                self._cache.popitem(last=False)
-            return out
-        except ImportError:
-            return {"unavailable": "shap is not installed"}
+        with self._lock:  # bounds CPU use under concurrent requests
+            phi, base, fx = shapley_values(self.model, X.iloc[0].to_numpy(), self.background)
+        top = top_contributions(phi, X.iloc[0].to_numpy())
+        out = {"method": "Monte-Carlo Shapley values (SHAP-style, model-agnostic)", "units": "malignant-probability points",
+               "base_value": base, "output_value": fx, "contributions": top,
+               "other_features_sum": float(phi.sum() - sum(c["shap"] for c in top)), "n_other_features": len(phi) - len(top),
+               "caveat": "Describes the model's behaviour, not medical causation."}
+        self._cache[key] = out
+        if len(self._cache) > 256:
+            self._cache.popitem(last=False)
+        return out

@@ -21,10 +21,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import sklearn  # noqa: E402
 from sklearn.base import clone  # noqa: E402
@@ -73,11 +69,12 @@ def _scorers():
             "accuracy": "accuracy"}
 
 
-def nested_cv(candidates, X, y, seed, n_outer):
+def nested_cv(candidates, X, y, seed, n_outer, progress=lambda m: None):
     outer = StratifiedKFold(n_outer, shuffle=True, random_state=seed)
     inner = StratifiedKFold(3, shuffle=True, random_state=seed + 1)
     rows = []
-    for name, (est, grid) in candidates.items():
+    for k, (name, (est, grid)) in enumerate(candidates.items(), 1):
+        progress(f"Comparing models with nested cross-validation ({k}/{len(candidates)}): {name}")
         gs = GridSearchCV(est, grid, scoring="roc_auc", cv=inner, n_jobs=-1)
         res = cross_validate(gs, X, y, cv=outer, scoring=_scorers(), n_jobs=1)
         m = {}
@@ -112,7 +109,7 @@ def _final_estimator(est, grid, method, seed):
 
 
 def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TARGET_SENSITIVITY,
-        use_mlflow=False):
+        use_mlflow=False, progress=lambda m: None):
     out = Path(out_dir)
     (out / "figures").mkdir(parents=True, exist_ok=True)
     leakage = check_group_leakage(data_path)
@@ -121,7 +118,8 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
     print(f"[split] train={len(X_tr)} test={len(X_te)} (test untouched until final evaluation) leakage={leakage}")
 
     candidates = make_candidates(seed, fast)
-    rows = nested_cv(candidates, X_tr, y_tr, seed, 3 if fast else 5)
+    progress("Splitting data (stratified 80/20; test set stays untouched)")
+    rows = nested_cv(candidates, X_tr, y_tr, seed, 3 if fast else 5, progress)
     chosen = select_model(rows)
     est, grid = candidates[chosen]
 
@@ -129,6 +127,7 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
                               cv=StratifiedKFold(5, shuffle=True, random_state=seed), n_jobs=-1).fit(X_tr, y_tr)
     print(f"[final] chosen={chosen} indicative params={indicative.best_params_}")
 
+    progress("Calibrating probabilities and choosing the decision threshold")
     # --- calibration comparison: out-of-fold, tuning repeated inside each fold ---
     cal_cv = StratifiedKFold(5, shuffle=True, random_state=seed + 2)
     cal_rows, oofs = [], {}
@@ -151,7 +150,9 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
         tradeoff.append({"threshold": float(t), "sensitivity": m["sensitivity"], "specificity": m["specificity"]})
     conformal = fit_conformal(y_tr, oof, CONFORMAL_ALPHA)
 
+    progress("Fitting the final model")
     model = _final_estimator(est, grid, cal_method, seed).fit(X_tr, y_tr)
+    progress("Evaluating once on the held-out test set")
 
     # --- single final evaluation on the test set ---
     p = model.predict_proba(X_te)[:, 1]
@@ -175,7 +176,7 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
     prov = json.loads(prov_path.read_text()) if prov_path.exists() else {"source": "unknown"}
 
     evaluation = {
-        "model_version": version, "selected_model": chosen,
+        "model_version": version, "selected_model": chosen, "mode": "quick" if fast else "full",
         "best_params_indicative": {k: str(v) for k, v in indicative.best_params_.items()},
         "leakage_check": leakage, "conformal": conformal,
         "selection_rule": SELECTION_RULE, "nested_cv": rows,
@@ -203,11 +204,29 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
     X_tr.sample(min(100, len(X_tr)), random_state=seed).to_csv(out / "background.csv", index=False)
     (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
     (out / "evaluation.json").write_text(json.dumps(evaluation, indent=2))
+    _extras(out, X_tr, y_tr, X_te, y_te, seed)
     _figures(out / "figures", evaluation)
     if use_mlflow or os.getenv("MLFLOW_TRACKING_URI"):
         _log_mlflow(out, evaluation, metadata)
     print(f"[done] artifacts written to {out}  version={version}")
     return model, metadata, evaluation
+
+
+def _extras(out: Path, X_tr, y_tr, X_te, y_te, seed):
+    """insights.json (class separation, training data only) and examples.json (REAL held-out test rows for demos)."""
+    mu0, mu1, sd, mx = X_tr[y_tr == 0].mean(), X_tr[y_tr == 1].mean(), X_tr.std(), X_tr.max()
+    d = ((mu1 - mu0) / sd)
+    order = d.abs().sort_values(ascending=False).index[:10]
+    ins = [{"feature": f, "standardised_diff": float(d[f]), "benign_mean": float(mu0[f]), "malignant_mean": float(mu1[f]),
+            "benign_norm": float(mu0[f] / mx[f]), "malignant_norm": float(mu1[f] / mx[f])} for f in order]
+    (out / "insights.json").write_text(json.dumps({"class_separation": ins, "n_train": int(len(y_tr))}))
+    rng = np.random.default_rng(seed)
+    ex = []
+    for lab, name in ((0, "benign"), (1, "malignant")):
+        idx = rng.choice(np.where(y_te.to_numpy() == lab)[0], size=3, replace=False)
+        for i in idx:
+            ex.append({"label": name, "values": {f: float(X_te.iloc[i][f]) for f in FEATURES}})
+    (out / "examples.json").write_text(json.dumps(ex))
 
 
 def _log_mlflow(out: Path, ev, md):
@@ -235,6 +254,14 @@ def _log_mlflow(out: Path, ev, md):
 
 
 def _figures(d: Path, ev):
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception as e:  # figures are optional; the app does not use the PNGs
+        print(f"[figures] skipped (matplotlib unavailable: {e})")
+        return
     c = ev["curves"]
     for name, x, y, xl, yl in [("roc", c["roc"]["fpr"], c["roc"]["tpr"], "False positive rate", "Sensitivity"),
                                ("pr", c["pr"]["recall"], c["pr"]["precision"], "Recall", "Precision")]:

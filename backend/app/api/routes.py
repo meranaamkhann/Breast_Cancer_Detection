@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from backend.app.core import metrics
@@ -26,11 +27,21 @@ def _state(request: Request):
     return request.app.state
 
 
+def _pred(request: Request):
+    """The loaded predictor, or an actionable 503 when artifacts are missing."""
+    p = request.app.state.predictor
+    if p is None:
+        raise HTTPException(503, detail=(request.app.state.startup_error or "Model not loaded") +
+                            " Generate them with: python -m ml.data.acquire && python -m ml.training.train "
+                            "&& python -m ml.explainability.explain_global (or `make pipeline`), then restart the API.")
+    return p
+
+
 @router.post("/predict", response_model=PredictResponse, dependencies=[Depends(require_api_key)])
 def predict(body: PredictRequest, request: Request, explain: bool = True):  # type: ignore[valid-type]
     """`explain=false` skips SHAP (faster); the explanation is cached per identical input otherwise."""
     st = _state(request)
-    result = st.predictor.predict(body.model_dump(), explain=explain)
+    result = _pred(request).predict(body.model_dump(), explain=explain)
     metrics.observe_prediction(result["predicted_class"])
     pid = None
     if st.settings.store_predictions:
@@ -58,14 +69,17 @@ def health(request: Request):
             s.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
         db_ok = False
-    return {"status": "ok" if db_ok else "degraded", "model_loaded": st.predictor is not None,
+    if st.predictor is None:
+        return JSONResponse(status_code=503, content={"status": "unavailable", "model_loaded": False,
+                                                      "detail": st.startup_error, "database": "ok" if db_ok else "unreachable"})
+    return {"status": "ok" if db_ok else "degraded", "model_loaded": True,
             "model_version": st.predictor.version, "database": "ok" if db_ok else "unreachable",
             "prediction_history_enabled": st.settings.store_predictions}
 
 
 @router.get("/model/info")
 def model_info(request: Request):
-    m = _state(request).predictor.metadata
+    m = _pred(request).metadata
     o = m["ood_stats"]  # computed from TRAINING data only
     ranges = {f: {"min": o["min"][i], "max": o["max"][i], "mean": o["mean"][i]} for i, f in enumerate(FEATURES)}
     return {
@@ -87,15 +101,15 @@ def model_info(request: Request):
 @router.get("/model/metrics")
 def model_metrics(request: Request):
     """Returns the saved evaluation report exactly as produced by the training pipeline."""
-    return _state(request).predictor.evaluation
+    return _pred(request).evaluation
 
 
 @router.get("/model/explainability")
 def global_explainability(request: Request):
-    p = Path(_state(request).predictor.dir) / "global_shap.json"
+    p = Path(_pred(request).dir) / "global_shap.json"
     if not p.exists():
         raise HTTPException(404, "Global explanations not generated. Run `python -m ml.explainability.explain_global`.")
-    ev = _state(request).predictor.evaluation
+    ev = _pred(request).evaluation
     return {**json.loads(p.read_text()), "permutation_importance": ev["permutation_importance"]}
 
 
@@ -128,7 +142,7 @@ def recent_predictions(request: Request, limit: int = 10):
 
 @router.get("/model/external-validation")
 def external_validation(request: Request):
-    p = Path(_state(request).predictor.dir) / "external_validation.json"
+    p = Path(_pred(request).dir) / "external_validation.json"
     if not p.exists():
         raise HTTPException(404, "No external validation has been performed for this model.")
     return json.loads(p.read_text())

@@ -17,7 +17,7 @@ from backend.app.core.logging import setup_logging
 from backend.app.core.security import RateLimiter, client_ip
 from backend.app.database.db import make_session_factory
 from ml.features import DISCLAIMER
-from ml.inference.predictor import InputError, Predictor
+from ml.inference.predictor import ArtifactError, InputError, Predictor
 
 log = logging.getLogger("onco")
 SECURITY_HEADERS = {
@@ -34,10 +34,15 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.settings = settings
-        app.state.predictor = Predictor(settings.artifact_dir)  # loaded once; never retrained here
+        try:
+            app.state.predictor = Predictor(settings.artifact_dir)  # loaded once; never retrained here
+            app.state.startup_error = None
+        except ArtifactError as exc:  # keep serving so clients get an actionable 503, not a connection error
+            app.state.predictor, app.state.startup_error = None, str(exc)
+            log.error("model artifacts unavailable: %s", exc)
         app.state.engine, app.state.session_factory = make_session_factory(
             settings.database_url, settings.auto_create_tables)
-        log.info("startup complete: model %s", app.state.predictor.version)
+        log.info("startup complete: model %s", app.state.predictor.version if app.state.predictor else "UNAVAILABLE")
         yield
 
     app = FastAPI(title="OncoPredict API", version="0.2.0", lifespan=lifespan,
