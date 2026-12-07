@@ -56,12 +56,40 @@ class Predictor:
     def predict(self, values: dict, explain: bool = True) -> dict:
         X = self._frame(values)
         p = float(self.model.predict_proba(X)[0, 1])
+        result = self._assemble(X.iloc[0].to_numpy(), p)
+        if explain:
+            result["explanation"] = self._explain(X)
+        return result
+
+    def predict_many(self, rows: list[dict]) -> list[dict]:
+        """One vectorised model call for many validated rows (batch screen); no explanations."""
+        X = pd.DataFrame([[float(r[f]) for f in FEATURES] for r in rows], columns=FEATURES)
+        P = self.model.predict_proba(X)[:, 1]
+        return [self._assemble(X.iloc[i].to_numpy(), float(P[i])) for i in range(len(rows))]
+
+    def curve(self, values: dict, feature: str, n: int = 41) -> dict:
+        """What-if: model output as ONE feature sweeps its range while the others stay fixed."""
+        if feature not in FEATURES:
+            raise InputError(f"Unknown feature: {feature}")
+        base = self._frame(values).iloc[0]
+        i = FEATURES.index(feature)
+        top = max(self.metadata["ood_stats"]["max"][i], float(base[feature])) * 1.05
+        xs = np.linspace(0, top, n)
+        X = pd.DataFrame([base.to_numpy()] * n, columns=FEATURES)
+        X[feature] = xs
+        ps = self.model.predict_proba(X)[:, 1]
         thr = float(self.metadata["decision_threshold"])
-        ood = check_ood(X.iloc[0].to_numpy(), self.metadata["ood_stats"], FEATURES)
+        cross = next((float(xs[k]) for k in range(1, n) if (ps[k - 1] >= thr) != (ps[k] >= thr)), None)
+        return {"feature": feature, "xs": xs.tolist(), "probs": ps.tolist(), "current": float(base[feature]),
+                "threshold": thr, "first_crossing": cross}
+
+    def _assemble(self, x: np.ndarray, p: float) -> dict:
+        thr = float(self.metadata["decision_threshold"])
+        ood = check_ood(x, self.metadata["ood_stats"], FEATURES)
         lo, hi = self.metadata["uncertain_band"]
         reasons = []
         if lo < p < hi:
-            reasons.append(f"Model probability is in the indeterminate band ({lo}-{hi}).")
+            reasons.append(f"The estimate is between {lo:.0%} and {hi:.0%}, where the model is least decisive.")
         if ood["features_outside_training_range"]:
             reasons.append("Some inputs lie outside the range observed in the training data: "
                            + ", ".join(ood["features_outside_training_range"]))
@@ -91,8 +119,6 @@ class Predictor:
             "explanation": None,
             "disclaimer": DISCLAIMER,
         }
-        if explain:
-            result["explanation"] = self._explain(X)
         return result
 
     def _explain(self, X: pd.DataFrame):

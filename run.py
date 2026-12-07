@@ -20,8 +20,20 @@ def main():
             print(f"\n[!] Could not import '{mod}': {type(e).__name__}: {e}")
             traceback.print_exc(limit=3)
     if broken:
-        names = " ".join(m for m, _ in broken)
-        sys.exit("\nFix: pip install --upgrade --force-reinstall " + names +
+        pip_names = {"sklearn": "scikit-learn"}
+        names = " ".join(pip_names.get(m, m) for m, _ in broken)
+        text = " ".join(str(e) for _, e in broken)
+        mixed = any(t in text for t in ("cp3", "incompatible", "_multiarray_umath", "__check_build", "DLL load failed"))
+        if mixed:
+            sys.exit(
+                "\n>>> Your virtual environment looks CORRUPTED or built for a different Python version "
+                f"(you are running Python {sys.version.split()[0]}).\n"
+                "    Delete it and create a fresh one (do this once, with the environment deactivated):\n"
+                "      deactivate\n      Remove-Item -Recurse -Force .venv      (Windows PowerShell)   |   rm -rf .venv   (Mac/Linux)\n"
+                "      python -m venv .venv\n      .venv\\Scripts\\activate           (Windows)   |   source .venv/bin/activate   (Mac/Linux)\n"
+                "      python -m pip install -r requirements.txt\n      python run.py\n"
+                "    Or simply run fix-env.bat (Windows) / ./fix-env.sh (Mac/Linux).")
+        sys.exit("\nFix: python -m pip install --upgrade --force-reinstall " + names +
                  "\nIf that does not help, send the error printed above (and `python --version`).")
     from app.server import Engine, serve
 

@@ -106,3 +106,30 @@ def test_model_not_ready_gives_actionable_503(tmp_path):
         assert call(u + "/")[0] == 200  # the UI itself always loads and can show progress
     finally:
         srv.shutdown()
+
+
+def test_curve_batch_and_distributions(artifacts, dataset_csv):
+    import shutil
+    d = artifacts / "_d" / "processed"; d.mkdir(parents=True, exist_ok=True); shutil.copy(dataset_csv, d / "wdbc.csv")
+    with running(artifacts) as (u, _):
+        v = row(dataset_csv)
+        # what-if curve
+        s, c, _ = call(u + "/api/curve", {"features": v, "feature": "radius_worst"})
+        assert s == 200 and len(c["xs"]) == len(c["probs"]) == 41 and all(0 <= p <= 1 for p in c["probs"])
+        assert c["current"] == v["radius_worst"] and c["xs"][0] == 0
+        assert call(u + "/api/curve", {"features": v, "feature": "nope"})[0] == 422
+        # batch: good rows scored, bad rows reported (never repaired)
+        bad = dict(v); bad["area_mean"] = -5
+        short = {"radius_mean": 1}
+        s, b, _ = call(u + "/api/batch", {"rows": [v, bad, short, v]})
+        assert s == 200 and b["n"] == 4 and b["n_ok"] == 2
+        assert [r["ok"] for r in b["results"]] == [True, False, False, True]
+        assert b["results"][0]["p_malignant"] == b["results"][3]["p_malignant"]
+        single = call(u + "/api/predict", {"features": v})[1]["probabilities"]["malignant"]
+        assert abs(b["results"][0]["p_malignant"] - single) < 1e-9  # batch == single path
+        assert call(u + "/api/batch", {"rows": []})[0] == 422
+        assert call(u + "/api/batch", {"rows": [v] * 501})[0] == 422
+        # distributions come from the training split only
+        s, dist, _ = call(u + "/api/distributions")
+        f = dist["features"]["radius_mean"]
+        assert s == 200 and len(f["benign"]) == 24 and abs(sum(f["benign"]) - 1) < 0.01 and f["malignant_median"] > f["benign_median"]

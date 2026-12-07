@@ -15,6 +15,8 @@ from ml.inference.predictor import ArtifactError, InputError, Predictor
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_BODY = 64 * 1024
+MAX_BATCH_BODY = 2 * 1024 * 1024
+MAX_BATCH_ROWS = 500
 LIMITATIONS = [
     "Research/educational demo; not clinically validated; not a medical device.",
     "Trained on one small (569-sample) historical dataset; no independent external validation.",
@@ -95,6 +97,33 @@ class Engine:
             "external_validation": json.loads(ev_path.read_text()) if ev_path.exists() else None,
         }
 
+    def distributions(self):
+        """Per-feature class histograms (training split only) for the measurement rulers. Cached."""
+        if getattr(self, "_dist", None) is not None:
+            return self._dist
+        csv = self.data_dir / "processed" / "wdbc.csv"
+        if not csv.exists():
+            return None
+        import numpy as np
+
+        from ml.data.loader import load_processed, split_data
+        from ml.features import TARGET
+
+        X, _, y, _ = split_data(load_processed(csv))
+        out = {}
+        for f in FEATURES:
+            top = float(X[f].max())
+            edges = np.linspace(0, top, 25)
+            h = {}
+            for k, lab in ((0, "benign"), (1, "malignant")):
+                v = X.loc[y == k, f].to_numpy()
+                h[lab] = (np.histogram(v, bins=edges)[0] / max(len(v), 1)).round(4).tolist()
+                h[lab + "_median"] = float(np.median(v))
+                h[lab + "_p10"], h[lab + "_p90"] = float(np.percentile(v, 10)), float(np.percentile(v, 90))
+            out[f] = {"max": top, **h}
+        self._dist = {"n_train": int(len(y)), "features": out}
+        return self._dist
+
     def read_json(self, name: str):
         p = self.artifact_dir / name
         return json.loads(p.read_text()) if p.exists() else None
@@ -121,6 +150,28 @@ def validate_features(body) -> dict:
     if problems:
         raise InputError("; ".join(problems[:6]) + (f" (+{len(problems) - 6} more)" if len(problems) > 6 else ""))
     return {f: float(feats[f]) for f in FEATURES}
+
+
+def run_batch(engine: Engine, body) -> dict:
+    """Validate every row independently (bad rows are reported, never repaired) and score the good ones in one call."""
+    rows = body.get("rows") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise InputError("Body must be {\"rows\": [ {feature: value, ...}, ... ]}")
+    if len(rows) > MAX_BATCH_ROWS:
+        raise InputError(f"At most {MAX_BATCH_ROWS} rows per upload")
+    good, idx, results = [], [], [None] * len(rows)
+    for i, r in enumerate(rows):
+        try:
+            good.append(validate_features({"features": r}))
+            idx.append(i)
+        except InputError as e:
+            results[i] = {"index": i, "ok": False, "error": str(e)}
+    for i, res in zip(idx, engine.predictor.predict_many(good) if good else []):
+        results[i] = {"index": i, "ok": True, "predicted_class": res["predicted_class"],
+                      "p_malignant": res["probabilities"]["malignant"], "conformal_set": res["conformal"]["prediction_set"],
+                      "flags": res["uncertainty"]["reasons"]}
+    return {"n": len(rows), "n_ok": len(good), "threshold": engine.predictor.metadata["decision_threshold"],
+            "model_version": engine.predictor.version, "results": results}
 
 
 def make_handler(engine: Engine):
@@ -160,9 +211,11 @@ def make_handler(engine: Engine):
                 routes = {"/api/info": engine.info if engine.predictor else None,
                           "/api/metrics": lambda: engine.predictor.evaluation,
                           "/api/insights": lambda: engine.read_json("insights.json"),
-                          "/api/examples": lambda: engine.read_json("examples.json")}
+                          "/api/examples": lambda: engine.read_json("examples.json"),
+                          "/api/distributions": engine.distributions}
                 if path in routes:
-                    return self._send(200, routes[path]())
+                    data = routes[path]()
+                    return self._send(200 if data is not None else 404, data if data is not None else {"error": "not_available"})
                 return self._send(404, {"error": "not_found"})
             except Exception:
                 traceback.print_exc()
@@ -171,18 +224,22 @@ def make_handler(engine: Engine):
         def do_POST(self):
             path = self.path.split("?")[0]
             try:
-                if path not in ("/api/predict", "/api/explain"):
+                if path not in ("/api/predict", "/api/explain", "/api/curve", "/api/batch"):
                     return self._send(404, {"error": "not_found"})
                 if not self._need_model():
                     return
                 n = int(self.headers.get("Content-Length") or 0)
-                if n > MAX_BODY:
+                if n > (MAX_BATCH_BODY if path == "/api/batch" else MAX_BODY):
                     return self._send(413, {"error": "payload_too_large"})
                 try:
                     body = json.loads(self.rfile.read(n) or b"{}")  # NaN/Infinity tokens parse; rejected by validation
                 except (ValueError, UnicodeDecodeError):
                     return self._send(422, {"error": "invalid_input", "detail": "Malformed JSON"})
+                if path == "/api/batch":
+                    return self._send(200, run_batch(engine, body))
                 vals = validate_features(body)
+                if path == "/api/curve":
+                    return self._send(200, engine.predictor.curve(vals, str(body.get("feature", ""))))
                 return self._send(200, engine.predictor.predict(vals, explain=(path == "/api/explain")))
             except InputError as e:
                 return self._send(422, {"error": "invalid_input", "detail": str(e), "note": "Invalid values are never replaced with defaults."})

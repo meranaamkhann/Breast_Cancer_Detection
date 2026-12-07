@@ -1,11 +1,11 @@
-# CellSight — breast cancer detection lab (research demo)
+# CellSight: a breast cytology workbench (research demo)
 
 > This application is an educational and research prototype. It has not been validated for clinical use and must not be used to diagnose, rule out, or make treatment decisions about breast cancer. Results require interpretation by qualified healthcare professionals.
 
-Slide the 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a calibrated ML model respond live — with an animated probability gauge,
-a radar profile, a conformal prediction set, input-quality warnings and a plain-language "why this output?" built from Shapley values.
+Move 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a calibrated model respond live. Every measurement is a ruler drawn over where
+benign and malignant cases actually fall in the training data, so you can see *why* a value matters, not just what the model says.
 
-![detect](docs/screenshots/3_malignant_example.png)
+![workbench](docs/screenshots/workbench.png)
 
 ## Run it (one command)
 ```bash
@@ -26,13 +26,25 @@ Later runs start instantly. Needs Python 3.10+ and nothing else (no Node, no dat
 
 If the official UCI download is blocked, the app uses scikit-learn's bundled copy of WDBC and **says so** in the footer and on the Model tab.
 
-## What you get
-- **Detect** — sliders + exact-entry boxes (ranges and starting points come from the training data), real held-out benign/malignant examples, live gauge, radar, conformal set, flags, Shapley "why".
-- **Insights** — what separates the classes, permutation importance, measurement guide.
-- **Model** — sensitivity/specificity/ROC-AUC/Brier with bootstrap CIs, ROC/PR/calibration curves, confusion matrix, interactive threshold explorer, model comparison, trust & limits.
-Every number shown is produced by the training pipeline (`artifacts/evaluation.json`); nothing is hard-coded.
+## Troubleshooting
+- **numpy / scikit-learn "incompatible with cpython-313" or "cp312" errors** → your `.venv` mixes Python versions. Run `fix-env.bat` (Windows) or `./fix-env.sh`, or delete `.venv` and recreate it once. Never run `python -m venv .venv` inside an activated environment.
+- **Port busy** → `python run.py --port 8001`.
+- **Anything else** → the launcher prints the real error; send it with `python --version`.
 
-![model](docs/screenshots/5_model.png)
+## What you can do
+- **Workbench**: distribution rulers with exact-entry boxes, real held-out benign and malignant examples, a live estimate on a 0-100% line with the decision cutoff,
+  conformal "plausible classes", input-quality notes, a radar profile, Shapley-style "what pushed the output", and a **what-if curve** that shows where changing one
+  measurement would carry the model across its cutoff. Copy or paste all values as JSON. Save cases. Print a one-page report (or save it as PDF from the print dialog).
+- **Cases**: saved in your browser only; rename, reopen, and **compare any two** side by side (overlaid radar, biggest differences).
+- **Batch**: upload a CSV (up to 500 rows; names like `radius_mean`, `mean radius`, `radius error` all work). Bad rows are listed, never repaired. Add a `diagnosis` (M/B) or
+  `malignant` (1/0) column to get an agreement table with your own labels. Download results as CSV.
+- **Insights**: which measurements separate the groups, a distribution explorer for any of the 30, permutation importance, a measurement guide.
+- **Model**: sensitivity, specificity, ROC-AUC and Brier with bootstrap intervals, ROC / precision-recall / calibration curves, confusion matrix, an interactive threshold explorer,
+  the model comparison, and what is and is not validated. Light and dark themes.
+
+Every number shown is produced by the training pipeline (`artifacts/evaluation.json`); nothing is hard-coded. When the model is right at its cutoff the app says it is "on the fence".
+
+![model](docs/screenshots/model.png)
 
 ## How it's built (and why you can trust the evaluation)
 Stratified 80/20 split with the test set used once · scaling inside every pipeline fold · nested CV for model choice · calibration (none/Platt/isotonic) and the decision
@@ -41,7 +53,7 @@ Details: [docs/METHODOLOGY.md](docs/METHODOLOGY.md), [docs/DATASET.md](docs/DATA
 
 ## Tests
 ```bash
-pytest -q                          # 19 ML tests + 5 server tests
+pytest -q                          # 19 ML tests + 6 server tests
 pip install playwright && playwright install chromium
 python tests/e2e/ui_check.py       # real browser, first-run path, sliders, tabs, mobile, console errors
 ```
