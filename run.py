@@ -1,6 +1,6 @@
 """CellSight launcher - one command:   python run.py
 Fetches data, trains (first run only), starts the server and opens your browser.
-  --full         full model comparison (9 candidates, slower; default is a quick 3-model run)
+  --full         full model comparison (8+ candidates, slower; default is a quick 3-model run)
   --retrain      ignore existing artifacts and train again
   --port 8000    --no-browser    --strict-data (fail instead of using the labelled scikit-learn fallback)"""
 import argparse
@@ -44,9 +44,13 @@ def main():
     ap.add_argument("--retrain", action="store_true")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--strict-data", action="store_true")
+    ap.add_argument("--api-key", default=None, help="require this key (header X-API-Key) for all data endpoints; or set CELLSIGHT_API_KEY")
     a = ap.parse_args()
 
-    engine = Engine(full=a.full, allow_fallback=not a.strict_data)
+    engine = Engine(full=a.full, allow_fallback=not a.strict_data, api_key=a.api_key)
+    if a.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"\n  WARNING: listening on {a.host}. CellSight has no TLS and no user accounts; "
+              + ("an API key is set." if engine.api_key else "anyone who can reach this port can use it. Use --api-key and put it behind HTTPS (e.g. a reverse proxy).") + "\n")
     engine.bootstrap(force=a.retrain)
     try:
         srv = serve(engine, a.host, a.port)

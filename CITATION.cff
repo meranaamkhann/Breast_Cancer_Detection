@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it. Replace the placeholder author before publishing."
+title: "CellSight: a leakage-controlled research workbench for breast cytology classification"
+version: 1.0.0
+date-released: 2026-12-08
+license: MIT
+authors:
+  - name: "CellSight contributors"   # REPLACE with real author names, affiliations and ORCIDs
+repository-code: "https://example.org/replace-with-your-repository"
+abstract: "Open-source research workbench: repeated nested cross-validation, calibration, decision-curve analysis, conformal prediction sets and explanations on the Wisconsin Diagnostic Breast Cancer dataset. Research prototype; not a medical device."
+keywords: [breast cytology, calibration, decision curve analysis, conformal prediction, reproducibility]

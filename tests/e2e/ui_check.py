@@ -8,7 +8,7 @@ from app.server import Engine, serve
 
 out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/shots"); out.mkdir(parents=True, exist_ok=True)
 tmp = pathlib.Path(tempfile.mkdtemp())
-eng = Engine(artifact_dir=tmp / "art", data_dir=tmp / "data", allow_fallback=True); eng.bootstrap()
+eng = Engine(artifact_dir=tmp / "art", data_dir=tmp / "data", allow_fallback=True, research_dir=tmp / "research_out"); eng.bootstrap()
 srv = serve(eng, "127.0.0.1", 0); port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{port}"
@@ -28,7 +28,7 @@ miss_csv = tmp / "miss.csv"; miss_csv.write_text("mean radius,mean texture\n1,2\
 
 with sync_playwright() as p:
     br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True); page = ctx.new_page()
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(f"{m.text} @ {m.location.get('url', '')}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(url); page.wait_for_timeout(1200); page.screenshot(path=out / "0_boot.png")
     check("boot screen during first-run training", page.locator("#boot").is_visible())
@@ -82,6 +82,19 @@ with sync_playwright() as p:
     with page.expect_download() as d2: page.click("#tpl")
     check("template downloads", d2.value.suggested_filename == "cellsight_template.csv")
     page.click("#exBatch"); page.wait_for_timeout(1200); check("example batch runs", "6 of 6 rows scored" in page.inner_text("#batchOut"))
+    # research page: empty state first, then a real (quick) run
+    page.click("#nav button[data-p=research]"); page.wait_for_timeout(600)
+    check("research page explains how to run it when nothing exists", "python -m research.run_all" in page.inner_text("#researchBody"))
+    page.screenshot(path=out / "5a_research_empty.png")
+    from research.run_all import main as research_main
+    research_main(["--data", str(tmp / "data" / "processed" / "wdbc.csv"), "--out", str(tmp / "research_out"), "--quick"])
+    page.click("#nav button[data-p=work]"); page.click("#nav button[data-p=research]"); page.wait_for_timeout(1200)
+    page.screenshot(path=out / "5b_research.png", full_page=True)
+    check("research model table has 3 models", page.locator("#researchBody table").first.locator("tr").count() == 4)
+    check("research charts drawn", page.locator("#researchBody svg").count() >= 4)
+    t = page.inner_text("#researchBody")
+    check("research page states limits, fixed protocol and quick-run warning", "What this does not show" in t and "hashed before" in t and "reduced run" in t)
+    check("research page flags non-official data", "not the official UCI file" in t)
     # insights + model
     page.click("#nav button[data-p=insights]"); page.wait_for_timeout(1500); page.select_option("#exSel", "area_mean"); page.wait_for_timeout(300)
     page.screenshot(path=out / "5_insights.png", full_page=True)

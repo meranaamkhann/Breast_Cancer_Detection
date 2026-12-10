@@ -20,7 +20,7 @@ Later runs start instantly. Needs Python 3.10+ and nothing else (no Node, no dat
 | Command | What it does |
 |---|---|
 | `python run.py` | start (trains first time) |
-| `python run.py --full --retrain` | retrain with the full 9-model comparison (slower, a few minutes) |
+| `python run.py --full --retrain` | retrain with the full model comparison (8 candidates, plus XGBoost and LightGBM if installed) (slower, a few minutes) |
 | `python run.py --port 8001` | different port |
 | `python run.py --strict-data` | fail instead of using the labelled fallback data copy |
 
@@ -46,6 +46,20 @@ Every number shown is produced by the training pipeline (`artifacts/evaluation.j
 
 ![model](docs/screenshots/model.png)
 
+## Research mode and paper workflow
+```bash
+python -m research.run_all --quick      # a few minutes: check everything works
+python -m research.run_all              # full pre-declared protocol (10-40 min)
+python -m paper.make_paper --build-pdf  # manuscript draft + tables + figures from the real results (needs pandoc + LaTeX for the PDF)
+```
+The Research tab shows the same results in the app. See [docs/RESEARCH.md](docs/RESEARCH.md) for what each analysis answers and [docs/PUBLISHING_CHECKLIST.md](docs/PUBLISHING_CHECKLIST.md) for what the code
+cannot do for you: **run on the official data, obtain independent external validation, state a defensible contribution, and write the literature review.** No acceptance by any venue can be promised.
+
+## Using it beyond your own laptop
+Default is local only (127.0.0.1). For a lab network: `python run.py --host 0.0.0.0 --api-key YOUR_KEY` behind an HTTPS reverse proxy, or `docker compose up --build`
+(Docker files are provided but were not built in the authoring environment). Models are checksum-verified on load, requests are size- and rate-limited, nothing identifying is stored server-side
+(saved cases stay in the browser). See [SECURITY.md](SECURITY.md). Do not enter real patient data without a privacy and ethics review.
+
 ## How it's built (and why you can trust the evaluation)
 Stratified 80/20 split with the test set used once · scaling inside every pipeline fold · nested CV for model choice · calibration (none/Platt/isotonic) and the decision
 threshold chosen from cross-validated training predictions with tuning inside each fold · conformal prediction sets · bootstrap CIs · identifier-leakage guard.
@@ -53,10 +67,13 @@ Details: [docs/METHODOLOGY.md](docs/METHODOLOGY.md), [docs/DATASET.md](docs/DATA
 
 ## Tests
 ```bash
-pytest -q                          # 19 ML tests + 6 server tests
+pytest -q                          # 19 ML + 8 server + 11 research/paper tests
 pip install playwright && playwright install chromium
 python tests/e2e/ui_check.py       # real browser, first-run path, sliders, tabs, mobile, console errors
 ```
+
+## Cite
+See `CITATION.cff` (replace the placeholder author before publishing). Licence: MIT, with a research-prototype / not-a-medical-device notice.
 
 ## Limitations (please read)
 One small historical dataset (569 samples); **no independent external validation was performed** (tooling exists: `ml/evaluation/external_validate.py`); possible demographic

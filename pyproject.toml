@@ -1,4 +1,4 @@
 [tool.pytest.ini_options]
-testpaths = ["tests/ml", "tests/test_server.py"]
+testpaths = ["tests/ml", "tests/test_server.py", "tests/research"]
 pythonpath = ["."]
 filterwarnings = ["ignore::FutureWarning", "ignore::UserWarning"]

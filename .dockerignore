@@ -1,8 +1,9 @@
 .git
 .venv
-node_modules
-frontend
-data
-mlruns
 __pycache__
-*.db
+artifacts
+data
+research_out
+paper/generated
+tests
+docs/screenshots

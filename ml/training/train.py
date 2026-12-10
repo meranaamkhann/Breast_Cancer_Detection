@@ -201,6 +201,10 @@ def run(data_path, out_dir, fast=False, seed=SEED, target_sensitivity=DEFAULT_TA
         "ood_stats": fit_ood_stats(X_tr), "uncertain_band": [0.1, 0.9],
     }
     joblib.dump(model, out / "model.joblib")
+    from ml.envinfo import environment
+
+    metadata["model_sha256"] = file_sha256(out / "model.joblib")
+    metadata["environment"] = environment()
     X_tr.sample(min(100, len(X_tr)), random_state=seed).to_csv(out / "background.csv", index=False)
     (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
     (out / "evaluation.json").write_text(json.dumps(evaluation, indent=2))

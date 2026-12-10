@@ -1,19 +1,19 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* \
-    && useradd -m -u 10001 app
-COPY requirements.txt requirements.lock* ./
-# Reproducible: use the lockfile when present (`make lock`), otherwise the ranges in requirements.txt.
-RUN pip install --no-cache-dir -r "$([ -f requirements.lock ] && echo requirements.lock || echo requirements.txt)"
+RUN useradd -m -u 10001 app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app app
 COPY ml ml
-COPY backend backend
-COPY alembic.ini .
-COPY scripts/entrypoint.sh /entrypoint.sh
-# Trained artifacts: baked in for single-image deploys (e.g. Render); docker-compose mounts ./artifacts over this.
-COPY artifacts artifacts
-ENV AUTO_CREATE_TABLES=false
+COPY research research
+COPY paper paper
+COPY web web
+COPY run.py .
+RUN mkdir -p artifacts data research_out && chown -R app /app
 USER app
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request,os;urllib.request.urlopen('http://localhost:'+os.getenv('PORT','8000')+'/api/v1/health')"
-CMD ["/entrypoint.sh"]
+VOLUME ["/app/artifacts", "/app/data", "/app/research_out"]
+HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/status')"
+# First start trains the model (about a minute) and stores it in the artifacts volume.
+CMD ["python", "run.py", "--host", "0.0.0.0", "--no-browser"]

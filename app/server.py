@@ -2,14 +2,19 @@
 It can start BEFORE a model exists: a background thread downloads the data and trains, and /api/status reports progress."""
 from __future__ import annotations
 
+import hmac
 import json
 import math
+import os
+import platform
 import threading
 import time
 import traceback
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from app import __version__
 from ml.features import BASE_FEATURES, DESCRIPTIONS, DISCLAIMER, FEATURES
 from ml.inference.predictor import ArtifactError, InputError, Predictor
 
@@ -28,8 +33,13 @@ LIMITATIONS = [
 class Engine:
     """Owns the loaded model and the (optional) background bootstrap."""
 
-    def __init__(self, artifact_dir="artifacts", data_dir="data", full=False, allow_fallback=True):
+    def __init__(self, artifact_dir="artifacts", data_dir="data", full=False, allow_fallback=True, research_dir="research_out",
+                 api_key=None, rate_limit_per_min=None):
         self.artifact_dir, self.data_dir, self.full, self.allow_fallback = Path(artifact_dir), Path(data_dir), full, allow_fallback
+        self.research_dir = Path(research_dir)
+        self.api_key = os.getenv("CELLSIGHT_API_KEY", "") if api_key is None else api_key
+        self.rate_limit = int(os.getenv("CELLSIGHT_RATE_LIMIT", "600")) if rate_limit_per_min is None else rate_limit_per_min
+        self._hits, self._hits_lock = defaultdict(deque), threading.Lock()
         self.predictor: Predictor | None = None
         self.state, self.message, self.steps, self.error = "starting", "Starting…", [], None
         self.lock = threading.Lock()
@@ -124,6 +134,31 @@ class Engine:
         self._dist = {"n_train": int(len(y)), "features": out}
         return self._dist
 
+    def allow(self, ip: str) -> int | None:
+        """Per-client sliding-window limit for POSTs. Returns seconds to wait, or None if allowed."""
+        if self.rate_limit <= 0:
+            return None
+        now = time.monotonic()
+        with self._hits_lock:
+            q = self._hits[ip]
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= self.rate_limit:
+                return max(1, int(60 - (now - q[0])))
+            q.append(now)
+        return None
+
+    def authorised(self, headers) -> bool:
+        return not self.api_key or hmac.compare_digest((headers.get("X-API-Key") or "").encode(), self.api_key.encode())
+
+    def research(self):
+        p = self.research_dir / "results.json"
+        return json.loads(p.read_text()) if p.exists() else None
+
+    def version(self) -> dict:
+        return {"product": "CellSight", "version": __version__, "model_version": self.predictor.version if self.predictor else None,
+                "python": platform.python_version(), "auth_required": bool(self.api_key)}
+
     def read_json(self, name: str):
         p = self.artifact_dir / name
         return json.loads(p.read_text()) if p.exists() else None
@@ -206,6 +241,13 @@ def make_handler(engine: Engine):
                     return self._send(200, (ROOT / "web" / "index.html").read_bytes(), "text/html")
                 if path == "/api/status":
                     return self._send(200, engine.status())
+                if path == "/api/version":
+                    return self._send(200, engine.version())
+                if path.startswith("/api/") and not engine.authorised(self.headers):
+                    return self._send(401, {"error": "unauthorized", "detail": "This server requires an API key (X-API-Key)."})
+                if path == "/api/research":
+                    data = engine.research()
+                    return self._send(200, data or {"available": False, "detail": "No research run found. Run: python -m research.run_all"})
                 if path.startswith("/api/") and not self._need_model():
                     return
                 routes = {"/api/info": engine.info if engine.predictor else None,
@@ -215,7 +257,7 @@ def make_handler(engine: Engine):
                           "/api/distributions": engine.distributions}
                 if path in routes:
                     data = routes[path]()
-                    return self._send(200 if data is not None else 404, data if data is not None else {"error": "not_available"})
+                    return self._send(200, data if data is not None else {"available": False})
                 return self._send(404, {"error": "not_found"})
             except Exception:
                 traceback.print_exc()
@@ -226,6 +268,13 @@ def make_handler(engine: Engine):
             try:
                 if path not in ("/api/predict", "/api/explain", "/api/curve", "/api/batch"):
                     return self._send(404, {"error": "not_found"})
+                if not engine.authorised(self.headers):
+                    return self._send(401, {"error": "unauthorized", "detail": "This server requires an API key (X-API-Key)."})
+                wait = engine.allow(self.client_address[0])
+                if wait is not None:
+                    self.send_response(429); body = json.dumps({"error": "rate_limited", "retry_after_seconds": wait}).encode()
+                    self.send_header("Retry-After", str(wait)); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
+                    self.end_headers(); self.wfile.write(body); return
                 if not self._need_model():
                     return
                 n = int(self.headers.get("Content-Length") or 0)

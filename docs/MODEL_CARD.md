@@ -12,3 +12,9 @@
   (different scanners, staining, segmentation) can silently degrade performance; calibration is estimated on small data.
 - **Ethical notes:** false negatives are the dominant harm in screening-like settings; the threshold favours sensitivity at the cost of more false positives.
   Real deployment would require prospective, multi-site external validation and regulatory review.
+
+
+## Additions in 1.0.0
+- **Integrity:** `metadata.json` records the model file's SHA-256 and the training environment; the app refuses a mismatching file.
+- **Evidence beyond a single train/test split:** see `research_out/results.json` (repeated nested CV, corrected inference, calibration slope, decision curve, robustness). Numbers live there, not here.
+- **Not evaluated:** independent external data; subgroup fairness (no demographics in the data); real inter-laboratory variation.

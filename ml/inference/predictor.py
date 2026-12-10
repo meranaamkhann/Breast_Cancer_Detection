@@ -30,8 +30,15 @@ class Predictor:
             if not (d / f).exists():
                 raise ArtifactError(f"Missing artifact {d / f}. Run `python run.py` to train it.")
         self.dir = d
-        self.model = joblib.load(d / "model.joblib")
         self.metadata = json.loads((d / "metadata.json").read_text())
+        expected = self.metadata.get("model_sha256")
+        if expected:  # joblib files are pickles: refuse to load a file that differs from what training produced
+            from ml.data.loader import file_sha256
+
+            if file_sha256(d / "model.joblib") != expected:
+                raise ArtifactError("model.joblib does not match the checksum recorded at training time (tampered or stale). "
+                                    "Run `python run.py --retrain`.")
+        self.model = joblib.load(d / "model.joblib")
         self.evaluation = json.loads((d / "evaluation.json").read_text())
         if self.metadata["feature_order"] != FEATURES:
             raise ArtifactError("Feature order in artifact does not match code; retrain.")

@@ -133,3 +133,41 @@ def test_curve_batch_and_distributions(artifacts, dataset_csv):
         s, dist, _ = call(u + "/api/distributions")
         f = dist["features"]["radius_mean"]
         assert s == 200 and len(f["benign"]) == 24 and abs(sum(f["benign"]) - 1) < 0.01 and f["malignant_median"] > f["benign_median"]
+
+
+def test_version_research_and_integrity(artifacts, dataset_csv, tmp_path):
+    with running(artifacts) as (u, eng):
+        s, v, _ = call(u + "/api/version")
+        assert s == 200 and v["product"] == "CellSight" and v["model_version"] and v["auth_required"] is False
+        s2, none, _ = call(u + "/api/research"); assert s2 == 200 and none["available"] is False   # nothing run yet (not an HTTP error)
+        eng.research_dir = tmp_path / "ro"; (eng.research_dir).mkdir()
+        (eng.research_dir / "results.json").write_text(json.dumps({"primary": "x"}))
+        assert call(u + "/api/research")[1] == {"primary": "x"}
+    import shutil
+    bad = tmp_path / "tampered"; shutil.copytree(artifacts, bad, ignore=shutil.ignore_patterns("_d"))
+    with open(bad / "model.joblib", "ab") as f:
+        f.write(b"x")                                                    # any change must be refused
+    from ml.inference.predictor import ArtifactError, Predictor
+    try:
+        Predictor(bad)
+        raise AssertionError("tampered model was loaded")
+    except ArtifactError as e:
+        assert "checksum" in str(e)
+
+
+def test_api_key_and_rate_limit(artifacts, dataset_csv):
+    v = row(dataset_csv)
+    eng = Engine(artifact_dir=artifacts, data_dir=artifacts / "_d", api_key="s3cret", rate_limit_per_min=3); eng.try_load()
+    srv = serve(eng, "127.0.0.1", 0); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        u = f"http://127.0.0.1:{srv.server_address[1]}"
+        def post(key=None):
+            req = urllib.request.Request(u + "/api/predict", data=json.dumps({"features": v}).encode(), headers={"Content-Type": "application/json", **({"X-API-Key": key} if key else {})})
+            try:
+                with urllib.request.urlopen(req) as r: return r.status
+            except urllib.error.HTTPError as e: return e.code
+        assert call(u + "/api/status")[0] == 200 and call(u + "/api/version")[0] == 200   # open for health checks
+        assert call(u + "/api/info")[0] == 401 and post() == 401 and post("wrong") == 401
+        assert [post("s3cret") for _ in range(5)][:3] == [200, 200, 200] and post("s3cret") == 429
+    finally:
+        srv.shutdown()

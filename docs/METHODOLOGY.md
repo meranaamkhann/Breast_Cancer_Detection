@@ -24,4 +24,4 @@
 11. **Reproducibility:** fixed seeds; model version = `0.1.0+<first 8 chars of processed-data SHA-256>`.
 12. **Leakage guards:** scaler fitted inside each fold (unit-tested by comparing fitted scaler means to training-fold means); identifier-repeat guard; test set
     used once; threshold/calibration/conformal derived from training-only out-of-fold predictions.
-13. **Quick vs full:** the first run uses a quick 3-candidate comparison (logistic regression, RBF-SVM, random forest) so the app starts fast; `python run.py --full --retrain` runs all nine candidates. The mode is recorded in `evaluation.json` and shown in the UI.
+13. **Quick vs full:** the first run uses a quick 3-candidate comparison (logistic regression, RBF-SVM, random forest) so the app starts fast; `python run.py --full --retrain` runs all candidates (8, plus XGBoost and LightGBM if installed). The mode is recorded in `evaluation.json` and shown in the UI.
