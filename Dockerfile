@@ -10,10 +10,10 @@ COPY research research
 COPY paper paper
 COPY web web
 COPY run.py .
-RUN mkdir -p artifacts data research_out && chown -R app /app
+# Train while building so every container starts ready. Fails loudly if the official data cannot be downloaded.
+RUN python -m ml.data.acquire && python -m ml.training.train && mkdir -p research_out && chown -R app /app
 USER app
 EXPOSE 8000
-VOLUME ["/app/artifacts", "/app/data", "/app/research_out"]
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/status')"
-# First start trains the model (about a minute) and stores it in the artifacts volume.
+VOLUME ["/app/research_out"]
+HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/api/status'%os.getenv('PORT','8000'))"
 CMD ["python", "run.py", "--host", "0.0.0.0", "--no-browser"]

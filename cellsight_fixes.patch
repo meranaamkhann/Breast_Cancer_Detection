@@ -1,0 +1,397 @@
+diff --git a/.gitignore b/.gitignore
+index bdb4e370..63eee666 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -14,3 +14,7 @@ data/processed/*
+ !data/processed/.gitkeep
+ mlruns/
+ 
++
++.venv/
++venv/
++*.rejected
+diff --git a/Dockerfile b/Dockerfile
+index f7a51bd6..bdf31db9 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -10,10 +10,10 @@ COPY research research
+ COPY paper paper
+ COPY web web
+ COPY run.py .
+-RUN mkdir -p artifacts data research_out && chown -R app /app
++# Train while building so every container starts ready. Fails loudly if the official data cannot be downloaded.
++RUN python -m ml.data.acquire && python -m ml.training.train && mkdir -p research_out && chown -R app /app
+ USER app
+ EXPOSE 8000
+-VOLUME ["/app/artifacts", "/app/data", "/app/research_out"]
+-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/status')"
+-# First start trains the model (about a minute) and stores it in the artifacts volume.
++VOLUME ["/app/research_out"]
++HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/api/status'%os.getenv('PORT','8000'))"
+ CMD ["python", "run.py", "--host", "0.0.0.0", "--no-browser"]
+diff --git a/README.md b/README.md
+index bde808cc..89f40a19 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ > This application is an educational and research prototype. It has not been validated for clinical use and must not be used to diagnose, rule out, or make treatment decisions about breast cancer. Results require interpretation by qualified healthcare professionals.
+ 
+-Move 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a calibrated model respond live. Every measurement is a ruler drawn over where
++Move 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a model respond live. Every measurement is a ruler drawn over where
+ benign and malignant cases actually fall in the training data, so you can see *why* a value matters, not just what the model says.
+ 
+ ![workbench](docs/screenshots/workbench.png)
+diff --git a/app/server.py b/app/server.py
+index 5048f77a..e420acbc 100644
+--- a/app/server.py
++++ b/app/server.py
+@@ -178,6 +178,8 @@ def validate_features(body) -> dict:
+             problems.append(f"{f}: missing")
+         elif isinstance(v, bool) or not isinstance(v, (int, float)):
+             problems.append(f"{f}: must be a number")
++        elif abs(v) > 1e12:  # also keeps huge JSON integers from overflowing float conversion
++            problems.append(f"{f}: implausibly large")
+         elif not math.isfinite(v):
+             problems.append(f"{f}: must be finite")
+         elif v < 0:
+@@ -212,6 +214,7 @@ def run_batch(engine: Engine, body) -> dict:
+ def make_handler(engine: Engine):
+     class H(BaseHTTPRequestHandler):
+         server_version = "CellSight"
++        timeout = 30  # drop stalled clients instead of holding a thread forever
+ 
+         def log_message(self, *a):  # quiet
+             pass
+@@ -270,14 +273,23 @@ def make_handler(engine: Engine):
+                     return self._send(404, {"error": "not_found"})
+                 if not engine.authorised(self.headers):
+                     return self._send(401, {"error": "unauthorized", "detail": "This server requires an API key (X-API-Key)."})
+-                wait = engine.allow(self.client_address[0])
++                client = self.client_address[0]
++                if os.getenv("CELLSIGHT_TRUST_PROXY", "").lower() in ("1", "true", "yes"):
++                    # last hop = the address our own proxy saw; earlier entries can be forged by the client
++                    client = (self.headers.get("X-Forwarded-For") or client).split(",")[-1].strip()
++                wait = engine.allow(client)
+                 if wait is not None:
+                     self.send_response(429); body = json.dumps({"error": "rate_limited", "retry_after_seconds": wait}).encode()
+                     self.send_header("Retry-After", str(wait)); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
+                     self.end_headers(); self.wfile.write(body); return
+                 if not self._need_model():
+                     return
+-                n = int(self.headers.get("Content-Length") or 0)
++                try:
++                    n = int(self.headers.get("Content-Length") or 0)
++                except ValueError:
++                    n = -1
++                if n < 0:  # read(-1) would block until the client disconnects
++                    return self._send(400, {"error": "bad_content_length"})
+                 if n > (MAX_BATCH_BODY if path == "/api/batch" else MAX_BODY):
+                     return self._send(413, {"error": "payload_too_large"})
+                 try:
+diff --git a/backend/app/schemas/predict.py b/backend/app/schemas/predict.py
+index 813c5bd4..44a948b3 100644
+--- a/backend/app/schemas/predict.py
++++ b/backend/app/schemas/predict.py
+@@ -24,6 +24,7 @@ class PredictResponse(BaseModel):
+     decision_threshold: float
+     probabilities: Probabilities
+     probability_note: str
++    conformal: dict
+     uncertainty: dict
+     input_diagnostics: dict
+     explanation: dict | None
+diff --git a/backend/tests/conftest.py b/backend/tests/conftest.py
+new file mode 100644
+index 00000000..dd7cf0a6
+--- /dev/null
++++ b/backend/tests/conftest.py
+@@ -0,0 +1 @@
++from tests.conftest import artifacts, dataset_csv  # noqa: F401  (shared fixtures)
+diff --git a/deploy/Caddyfile b/deploy/Caddyfile
+index 63334da0..8a1ace7c 100644
+--- a/deploy/Caddyfile
++++ b/deploy/Caddyfile
+@@ -1,11 +1,5 @@
+ {$DOMAIN} {
+ 	encode gzip
+ 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+-	@api path /api/* /static/*
+-	handle @api {
+-		reverse_proxy backend:8000
+-	}
+-	handle {
+-		reverse_proxy frontend:80
+-	}
++	reverse_proxy cellsight:8000
+ }
+diff --git a/docker-compose.prod.yml b/docker-compose.prod.yml
+index 0d2bbbc5..8fad5899 100644
+--- a/docker-compose.prod.yml
++++ b/docker-compose.prod.yml
+@@ -1,34 +1,17 @@
+-# Production-style stack with automatic HTTPS (Caddy / Let's Encrypt). Usage:
+-#   DOMAIN=onco.example.org POSTGRES_PASSWORD=... API_KEY=... docker compose -f docker-compose.prod.yml up -d --build
+-# Only Caddy publishes ports; /metrics stays internal. Put an identity-aware proxy / SSO in front if exposing beyond a demo.
++# Automatic HTTPS:  DOMAIN=demo.example.org docker compose -f docker-compose.prod.yml up -d --build
+ services:
+-  db:
+-    image: postgres:16-alpine
+-    restart: unless-stopped
+-    environment: { POSTGRES_USER: onco, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: onco }
+-    volumes: [pgdata:/var/lib/postgresql/data]
+-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U onco"], interval: 5s, retries: 10 }
+-  backend:
++  cellsight:
+     build: .
+     restart: unless-stopped
+-    depends_on: { db: { condition: service_healthy } }
+     environment:
+-      DATABASE_URL: postgresql+psycopg://onco:${POSTGRES_PASSWORD}@db:5432/onco
+-      CORS_ORIGINS: https://${DOMAIN:?set DOMAIN}
+-      TRUST_PROXY: "true"
+-      API_KEY: "${API_KEY:-}"
+-      STORE_PREDICTIONS: "${STORE_PREDICTIONS:-false}"
+-      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-30}"
+-  frontend:
+-    build: ./frontend
+-    restart: unless-stopped
++      CELLSIGHT_TRUST_PROXY: "true"
++      CELLSIGHT_RATE_LIMIT: "${CELLSIGHT_RATE_LIMIT:-120}"
+   caddy:
+     image: caddy:2-alpine
+     restart: unless-stopped
+     ports: ["80:80", "443:443"]
+-    environment: { DOMAIN: "${DOMAIN}" }
++    environment: { DOMAIN: "${DOMAIN:?set DOMAIN}" }
+     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+-    depends_on: [backend, frontend]
++    depends_on: [cellsight]
+ volumes:
+-  pgdata:
+   caddy_data:
+diff --git a/docker-compose.yml b/docker-compose.yml
+index b84c385c..236fde60 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -5,6 +5,6 @@ services:
+     environment:
+       CELLSIGHT_API_KEY: "${CELLSIGHT_API_KEY:-}"
+       CELLSIGHT_RATE_LIMIT: "${CELLSIGHT_RATE_LIMIT:-600}"
+-    volumes: ["artifacts:/app/artifacts", "data:/app/data", "research_out:/app/research_out"]
++    volumes: ["research_out:/app/research_out"]
+     restart: unless-stopped
+-volumes: {artifacts: {}, data: {}, research_out: {}}
++volumes: {research_out: {}}
+diff --git a/frontend/src/lib/ranges.ts b/frontend/src/lib/ranges.ts
+index 19759b54..3fec13c5 100644
+--- a/frontend/src/lib/ranges.ts
++++ b/frontend/src/lib/ranges.ts
+@@ -4,7 +4,7 @@ import { BASE, FEATURES, STATS } from "./features";
+ /** Slider step ~ range/200, snapped to a power of ten so values stay readable. */
+ export function stepFor(max: number): number {
+   if (!(max > 0)) return 0.01;
+-  return Math.pow(10, Math.floor(Math.log10(max / 200)));
++  return Number(`1e${Math.floor(Math.log10(max / 200))}`); // exact decimal (Math.pow gives 0.00009999…)
+ }
+ export const fmt = (n: number) => String(Number(n.toPrecision(4)));
+ 
+diff --git a/frontend/src/pages/Predict.test.tsx b/frontend/src/pages/Predict.test.tsx
+index d6f3f214..7bfda3dc 100644
+--- a/frontend/src/pages/Predict.test.tsx
++++ b/frontend/src/pages/Predict.test.tsx
+@@ -9,7 +9,7 @@ import { api } from "../services/api";
+ const predict = api.predict as unknown as ReturnType<typeof vi.fn>;
+ 
+ describe("Prediction form", () => {
+-  beforeEach(() => predict.mockReset());
++  beforeEach(() => { predict.mockReset(); }); // braces: a returned function would run as teardown
+ 
+   it("blocks submission and flags all 30 empty fields (no silent defaults)", async () => {
+     const user = userEvent.setup(); const onResult = vi.fn();
+diff --git a/ml/data/acquire.py b/ml/data/acquire.py
+index efc85f9a..0576c080 100644
+--- a/ml/data/acquire.py
++++ b/ml/data/acquire.py
+@@ -71,13 +71,16 @@ def acquire(raw_dir="data/raw", processed="data/processed/wdbc.csv", allow_fallb
+     ids = None
+     try:
+         if not raw_path.exists():
+-            urllib.request.urlretrieve(UCI_URL, raw_path)
++            with urllib.request.urlopen(UCI_URL, timeout=60) as resp:
++                payload = resp.read()
++            raw_path.write_bytes(payload)
+         df, ids = parse_wdbc(raw_path)
+-        verify(df)
++        if not verify(df)["matches_documented_counts"]:  # truncated or altered file
++            raw_path.rename(raw_path.with_suffix(".rejected"))
++            raise ValueError("Raw file does not match the documented WDBC row/class counts")
+         prov.update(source="UCI Machine Learning Repository (official)", url=UCI_URL, raw_sha256=file_sha256(raw_path),
+                     official=True)
+     except Exception as exc:  # network failure, parse failure, ...
+-        raw_path.unlink(missing_ok=True) if raw_path.exists() and raw_path.stat().st_size < 1000 else None
+         log(f"Official UCI download unavailable ({type(exc).__name__}) - are you offline?")
+         if not allow_fallback:
+             raise RuntimeError("Official UCI download failed; place wdbc.data in data/raw/ or allow the labelled fallback.") from exc
+diff --git a/ml/inference/predictor.py b/ml/inference/predictor.py
+index 9ef91493..d17baef3 100644
+--- a/ml/inference/predictor.py
++++ b/ml/inference/predictor.py
+@@ -117,8 +117,10 @@ class Predictor:
+             "predicted_class": "malignant" if p >= thr else "benign",
+             "decision_threshold": thr,
+             "probabilities": {"benign": 1 - p, "malignant": p},
+-            "probability_note": ("Model-estimated, calibrated on a small historical dataset. "
+-                                 "It is not a probability of disease for an individual."),
++            "probability_note": ("Model estimate from a small historical dataset"
++                                 + (" (no extra calibration step selected). " if self.metadata["calibration_method"] == "none"
++                                    else " (post-hoc calibrated). ")
++                                 + "It is not a probability of disease for an individual."),
+             "uncertainty": {"level": "elevated" if reasons else "no_flags", "reasons": reasons,
+                             "basis": "Conformal prediction set (approximate coverage, see 'conformal') plus heuristic flags "
+                                      "(probability band, training-range, Mahalanobis). Not a clinical confidence interval."},
+@@ -130,9 +132,10 @@ class Predictor:
+ 
+     def _explain(self, X: pd.DataFrame):
+         key = tuple(X.iloc[0].to_numpy().tolist())
+-        if key in self._cache:
+-            self._cache.move_to_end(key)
+-            return self._cache[key]
++        with self._lock:
++            if key in self._cache:
++                self._cache.move_to_end(key)
++                return self._cache[key]
+         from ml.explainability.shapley import shapley_values, top_contributions
+ 
+         with self._lock:  # bounds CPU use under concurrent requests
+@@ -142,7 +145,8 @@ class Predictor:
+                "base_value": base, "output_value": fx, "contributions": top,
+                "other_features_sum": float(phi.sum() - sum(c["shap"] for c in top)), "n_other_features": len(phi) - len(top),
+                "caveat": "Describes the model's behaviour, not medical causation."}
+-        self._cache[key] = out
+-        if len(self._cache) > 256:
+-            self._cache.popitem(last=False)
++        with self._lock:
++            self._cache[key] = out
++            if len(self._cache) > 256:
++                self._cache.popitem(last=False)
+         return out
+diff --git a/render.yaml b/render.yaml
+index 88536ca3..02116f41 100644
+--- a/render.yaml
++++ b/render.yaml
+@@ -1,26 +1,11 @@
+-# Render blueprint. Commit trained artifacts first: git add -f artifacts/model.joblib artifacts/*.json artifacts/figures
+-databases:
+-  - name: onco-db
+-    plan: free
++# Render blueprint: one Docker service serving both the UI and the API.
+ services:
+   - type: web
+-    name: onco-api
++    name: cellsight
+     runtime: docker
++    plan: free
+     dockerfilePath: ./Dockerfile
+-    healthCheckPath: /api/v1/health
+-    envVars:
+-      - { key: DATABASE_URL, fromDatabase: { name: onco-db, property: connectionString } }
+-      - { key: CORS_ORIGINS, value: "https://YOUR-FRONTEND.vercel.app" }
+-      - { key: TRUST_PROXY, value: "true" }
+-      - { key: STORE_PREDICTIONS, value: "false" }
+-      - { key: RATE_LIMIT_PER_MIN, value: "30" }
+-  - type: web
+-    name: onco-web
+-    runtime: static
+-    rootDir: frontend
+-    buildCommand: npm install && npm run build
+-    staticPublishPath: dist
++    healthCheckPath: /api/status
+     envVars:
+-      - { key: VITE_API_BASE, value: "https://onco-api.onrender.com" }
+-    routes:
+-      - { type: rewrite, source: /*, destination: /index.html }
++      - { key: CELLSIGHT_TRUST_PROXY, value: "true" }
++      - { key: CELLSIGHT_RATE_LIMIT, value: "120" }
+diff --git a/requirements-backend.txt b/requirements-backend.txt
+new file mode 100644
+index 00000000..35431720
+--- /dev/null
++++ b/requirements-backend.txt
+@@ -0,0 +1,8 @@
++-r requirements.txt
++fastapi>=0.110
++uvicorn[standard]>=0.29
++sqlalchemy>=2.0
++alembic>=1.13
++psycopg[binary]>=3.1
++shap>=0.45
++httpx>=0.27
+diff --git a/research/benchmark.py b/research/benchmark.py
+index 0ad6fbdb..b4606751 100644
+--- a/research/benchmark.py
++++ b/research/benchmark.py
+@@ -9,10 +9,12 @@ For every outer fold (n_repeats x n_outer) and every candidate model:
+ Predictions from repeat 0 are pooled (each sample predicted exactly once) for the pooled analyses."""
+ from __future__ import annotations
+ 
++import hashlib
+ import json
+ from pathlib import Path
+ 
+ import numpy as np
++import pandas as pd
+ from sklearn.base import clone
+ from sklearn.calibration import CalibratedClassifierCV
+ from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
+@@ -71,13 +73,15 @@ def run_model(name, est, grid, X, y, proto, progress=lambda m: None):
+ 
+ 
+ def run_benchmark(X, y, proto, progress=lambda m: None, cache_dir=None) -> dict:
++    # cache key includes the data itself, so results from another dataset are never reused
++    data_key = hashlib.sha256(pd.util.hash_pandas_object(X.assign(_y=y), index=False).values.tobytes()).hexdigest()[:12]
+     cands = make_candidates(proto.seed, proto.fast_models)
+     out = {}
+     cdir = Path(cache_dir) if cache_dir else None
+     if cdir:
+         cdir.mkdir(parents=True, exist_ok=True)
+     for name, (est, grid) in cands.items():
+-        cf = cdir / f"bench_{name}_{proto.digest()}.json" if cdir else None
++        cf = cdir / f"bench_{name}_{proto.digest()}_{data_key}.json" if cdir else None
+         if cf and cf.exists():
+             progress(f"{name}: loaded from cache")
+             out[name] = json.loads(cf.read_text())
+diff --git a/run.py b/run.py
+index 644433ad..a3174342 100644
+--- a/run.py
++++ b/run.py
+@@ -4,6 +4,7 @@ Fetches data, trains (first run only), starts the server and opens your browser.
+   --retrain      ignore existing artifacts and train again
+   --port 8000    --no-browser    --strict-data (fail instead of using the labelled scikit-learn fallback)"""
+ import argparse
++import os
+ import sys
+ import threading
+ import webbrowser
+@@ -38,7 +39,7 @@ def main():
+     from app.server import Engine, serve
+ 
+     ap = argparse.ArgumentParser()
+-    ap.add_argument("--port", type=int, default=8000)
++    ap.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")))
+     ap.add_argument("--host", default="127.0.0.1")
+     ap.add_argument("--full", action="store_true")
+     ap.add_argument("--retrain", action="store_true")
+diff --git a/web/index.html b/web/index.html
+index f630d9d1..60a274ed 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -405,7 +405,7 @@ function curveSVG(xs,ys,diag,xl,yl){const W=320,H=270,L=44,B=40,T=10,R=26,X=v=>L
+ async function loadModel(){
+   let ev;try{ev=await api("/api/metrics")}catch(e){$("#key").innerHTML=`<div class="err">${esc(e.message)}</div>`;return}
+   const t=ev.test,m=t.at_threshold,ci=t.ci_95,x=INFO.external_validation;
+-  $("#modelLead").innerHTML=`The chosen model is <b>${esc(ev.selected_model.replace(/_/g," "))}</b> with <b>${esc(ev.calibration.selected)}</b> calibration. Every figure here was computed by the training run on ${t.n} held-out cases (${t.n_malignant} malignant) that were used once, at the end.`;
++  $("#modelLead").innerHTML=`The chosen model is <b>${esc(ev.selected_model.replace(/_/g," "))}</b> with ${ev.calibration.selected==="none"?"<b>no extra calibration step</b> (it had the best out-of-fold Brier score)":`<b>${esc(ev.calibration.selected)}</b> calibration`}. Every figure here was computed by the training run on ${t.n} held-out cases (${t.n_malignant} malignant) that were used once, at the end.`;
+   $("#badges").innerHTML=`${ev.mode==="quick"?"Quick training compared 3 candidate models. Run python run.py --full --retrain to compare all 8 (more if XGBoost/LightGBM are installed). ":"Full comparison of all candidate models. "}${INFO.data_official?"Official UCI data.":"Uses the scikit-learn copy of the dataset because the UCI download was unavailable."}`;
+   const key=(k,v,c)=>`<div><b>${v}</b><span>${k}. ${c}</span></div>`,rg=(k,f)=>ci[k]?`95% interval ${ci[k].map(f).join(" to ")}`:"";
+   $("#key").innerHTML=key("Sensitivity",pct(m.sensitivity),rg("sensitivity",pct))+key("Specificity",pct(m.specificity),rg("specificity",pct))+key("ROC-AUC",m.roc_auc.toFixed(3),rg("roc_auc",v=>v.toFixed(3)))+key("Brier score",m.brier.toFixed(3),"Lower is better. "+rg("brier",v=>v.toFixed(3)));

@@ -2,7 +2,7 @@
 
 > This application is an educational and research prototype. It has not been validated for clinical use and must not be used to diagnose, rule out, or make treatment decisions about breast cancer. Results require interpretation by qualified healthcare professionals.
 
-Move 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a calibrated model respond live. Every measurement is a ruler drawn over where
+Move 30 cell-nucleus measurements (Wisconsin Diagnostic Breast Cancer data) and watch a model respond live. Every measurement is a ruler drawn over where
 benign and malignant cases actually fall in the training data, so you can see *why* a value matters, not just what the model says.
 
 ![workbench](docs/screenshots/workbench.png)

@@ -14,3 +14,7 @@ data/processed/*
 !data/processed/.gitkeep
 mlruns/
 
+
+.venv/
+venv/
+*.rejected

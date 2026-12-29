@@ -9,7 +9,7 @@ import { api } from "../services/api";
 const predict = api.predict as unknown as ReturnType<typeof vi.fn>;
 
 describe("Prediction form", () => {
-  beforeEach(() => predict.mockReset());
+  beforeEach(() => { predict.mockReset(); }); // braces: a returned function would run as teardown
 
   it("blocks submission and flags all 30 empty fields (no silent defaults)", async () => {
     const user = userEvent.setup(); const onResult = vi.fn();

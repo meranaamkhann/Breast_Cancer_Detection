@@ -117,8 +117,10 @@ class Predictor:
             "predicted_class": "malignant" if p >= thr else "benign",
             "decision_threshold": thr,
             "probabilities": {"benign": 1 - p, "malignant": p},
-            "probability_note": ("Model-estimated, calibrated on a small historical dataset. "
-                                 "It is not a probability of disease for an individual."),
+            "probability_note": ("Model estimate from a small historical dataset"
+                                 + (" (no extra calibration step selected). " if self.metadata["calibration_method"] == "none"
+                                    else " (post-hoc calibrated). ")
+                                 + "It is not a probability of disease for an individual."),
             "uncertainty": {"level": "elevated" if reasons else "no_flags", "reasons": reasons,
                             "basis": "Conformal prediction set (approximate coverage, see 'conformal') plus heuristic flags "
                                      "(probability band, training-range, Mahalanobis). Not a clinical confidence interval."},
@@ -130,9 +132,10 @@ class Predictor:
 
     def _explain(self, X: pd.DataFrame):
         key = tuple(X.iloc[0].to_numpy().tolist())
-        if key in self._cache:
-            self._cache.move_to_end(key)
-            return self._cache[key]
+        with self._lock:
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key]
         from ml.explainability.shapley import shapley_values, top_contributions
 
         with self._lock:  # bounds CPU use under concurrent requests
@@ -142,7 +145,8 @@ class Predictor:
                "base_value": base, "output_value": fx, "contributions": top,
                "other_features_sum": float(phi.sum() - sum(c["shap"] for c in top)), "n_other_features": len(phi) - len(top),
                "caveat": "Describes the model's behaviour, not medical causation."}
-        self._cache[key] = out
-        if len(self._cache) > 256:
-            self._cache.popitem(last=False)
+        with self._lock:
+            self._cache[key] = out
+            if len(self._cache) > 256:
+                self._cache.popitem(last=False)
         return out

@@ -5,6 +5,6 @@ services:
     environment:
       CELLSIGHT_API_KEY: "${CELLSIGHT_API_KEY:-}"
       CELLSIGHT_RATE_LIMIT: "${CELLSIGHT_RATE_LIMIT:-600}"
-    volumes: ["artifacts:/app/artifacts", "data:/app/data", "research_out:/app/research_out"]
+    volumes: ["research_out:/app/research_out"]
     restart: unless-stopped
-volumes: {artifacts: {}, data: {}, research_out: {}}
+volumes: {research_out: {}}

@@ -24,6 +24,7 @@ class PredictResponse(BaseModel):
     decision_threshold: float
     probabilities: Probabilities
     probability_note: str
+    conformal: dict
     uncertainty: dict
     input_diagnostics: dict
     explanation: dict | None

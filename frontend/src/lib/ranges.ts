@@ -4,7 +4,7 @@ import { BASE, FEATURES, STATS } from "./features";
 /** Slider step ~ range/200, snapped to a power of ten so values stay readable. */
 export function stepFor(max: number): number {
   if (!(max > 0)) return 0.01;
-  return Math.pow(10, Math.floor(Math.log10(max / 200)));
+  return Number(`1e${Math.floor(Math.log10(max / 200))}`); // exact decimal (Math.pow gives 0.00009999…)
 }
 export const fmt = (n: number) => String(Number(n.toPrecision(4)));
 

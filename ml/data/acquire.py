@@ -71,13 +71,16 @@ def acquire(raw_dir="data/raw", processed="data/processed/wdbc.csv", allow_fallb
     ids = None
     try:
         if not raw_path.exists():
-            urllib.request.urlretrieve(UCI_URL, raw_path)
+            with urllib.request.urlopen(UCI_URL, timeout=60) as resp:
+                payload = resp.read()
+            raw_path.write_bytes(payload)
         df, ids = parse_wdbc(raw_path)
-        verify(df)
+        if not verify(df)["matches_documented_counts"]:  # truncated or altered file
+            raw_path.rename(raw_path.with_suffix(".rejected"))
+            raise ValueError("Raw file does not match the documented WDBC row/class counts")
         prov.update(source="UCI Machine Learning Repository (official)", url=UCI_URL, raw_sha256=file_sha256(raw_path),
                     official=True)
     except Exception as exc:  # network failure, parse failure, ...
-        raw_path.unlink(missing_ok=True) if raw_path.exists() and raw_path.stat().st_size < 1000 else None
         log(f"Official UCI download unavailable ({type(exc).__name__}) - are you offline?")
         if not allow_fallback:
             raise RuntimeError("Official UCI download failed; place wdbc.data in data/raw/ or allow the labelled fallback.") from exc

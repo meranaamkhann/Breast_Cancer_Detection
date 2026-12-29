@@ -178,6 +178,8 @@ def validate_features(body) -> dict:
             problems.append(f"{f}: missing")
         elif isinstance(v, bool) or not isinstance(v, (int, float)):
             problems.append(f"{f}: must be a number")
+        elif abs(v) > 1e12:  # also keeps huge JSON integers from overflowing float conversion
+            problems.append(f"{f}: implausibly large")
         elif not math.isfinite(v):
             problems.append(f"{f}: must be finite")
         elif v < 0:
@@ -212,6 +214,7 @@ def run_batch(engine: Engine, body) -> dict:
 def make_handler(engine: Engine):
     class H(BaseHTTPRequestHandler):
         server_version = "CellSight"
+        timeout = 30  # drop stalled clients instead of holding a thread forever
 
         def log_message(self, *a):  # quiet
             pass
@@ -270,14 +273,23 @@ def make_handler(engine: Engine):
                     return self._send(404, {"error": "not_found"})
                 if not engine.authorised(self.headers):
                     return self._send(401, {"error": "unauthorized", "detail": "This server requires an API key (X-API-Key)."})
-                wait = engine.allow(self.client_address[0])
+                client = self.client_address[0]
+                if os.getenv("CELLSIGHT_TRUST_PROXY", "").lower() in ("1", "true", "yes"):
+                    # last hop = the address our own proxy saw; earlier entries can be forged by the client
+                    client = (self.headers.get("X-Forwarded-For") or client).split(",")[-1].strip()
+                wait = engine.allow(client)
                 if wait is not None:
                     self.send_response(429); body = json.dumps({"error": "rate_limited", "retry_after_seconds": wait}).encode()
                     self.send_header("Retry-After", str(wait)); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
                     self.end_headers(); self.wfile.write(body); return
                 if not self._need_model():
                     return
-                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = -1
+                if n < 0:  # read(-1) would block until the client disconnects
+                    return self._send(400, {"error": "bad_content_length"})
                 if n > (MAX_BATCH_BODY if path == "/api/batch" else MAX_BODY):
                     return self._send(413, {"error": "payload_too_large"})
                 try:

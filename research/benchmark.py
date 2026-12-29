@@ -9,10 +9,12 @@ For every outer fold (n_repeats x n_outer) and every candidate model:
 Predictions from repeat 0 are pooled (each sample predicted exactly once) for the pooled analyses."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
@@ -71,13 +73,15 @@ def run_model(name, est, grid, X, y, proto, progress=lambda m: None):
 
 
 def run_benchmark(X, y, proto, progress=lambda m: None, cache_dir=None) -> dict:
+    # cache key includes the data itself, so results from another dataset are never reused
+    data_key = hashlib.sha256(pd.util.hash_pandas_object(X.assign(_y=y), index=False).values.tobytes()).hexdigest()[:12]
     cands = make_candidates(proto.seed, proto.fast_models)
     out = {}
     cdir = Path(cache_dir) if cache_dir else None
     if cdir:
         cdir.mkdir(parents=True, exist_ok=True)
     for name, (est, grid) in cands.items():
-        cf = cdir / f"bench_{name}_{proto.digest()}.json" if cdir else None
+        cf = cdir / f"bench_{name}_{proto.digest()}_{data_key}.json" if cdir else None
         if cf and cf.exists():
             progress(f"{name}: loaded from cache")
             out[name] = json.loads(cf.read_text())
